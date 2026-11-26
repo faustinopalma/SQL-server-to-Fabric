@@ -3,6 +3,7 @@ param(
     [ValidateRange(1, 200)][int]$Cycles = 3,
     [switch]$Fabric,
     [ValidateRange(1, 60)][int]$CdcPollingSeconds,
+    [switch]$RepairNetChanges,
     [ValidatePattern('^\d{1,3}(\.\d{1,3}){3}/\d{1,2}$')][string]$GatewayCidr
 )
 
@@ -21,7 +22,8 @@ $protected = @()
 $extraParameters = ''
 $prepare = ''
 $testArgs = "-Initialize -Cycles $Cycles"
-if ($Fabric -and $GatewayCidr) { throw 'Run source preparation and the Fabric benchmark separately.' }
+if ($Fabric -and ($GatewayCidr -or $RepairNetChanges)) { throw 'Run source preparation and the Fabric benchmark separately.' }
+if ($RepairNetChanges) { $testArgs += ' -RepairNetChanges' }
 $encoding = [Text.Encoding]::UTF8
 if ($GatewayCidr) {
     $sqlPath = Join-Path $private 'sql-mirror.clixml'
@@ -63,6 +65,8 @@ try {
     $prepare
     `$report = & "`$work\scripts\Test-Replication.ps1" $testArgs
     [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(`$report))
+} catch {
+    'LAB_ERROR:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(`$_.Exception.GetBaseException().Message))
 } finally {
     if (Test-Path "`$work\sql\setup.sql") { Remove-Item "`$work\sql\setup.sql" }
     if (Test-Path "`$work\scripts\Test-Replication.ps1") { Remove-Item "`$work\scripts\Test-Replication.ps1" }
@@ -97,10 +101,15 @@ do {
     }
     Start-Sleep -Seconds 3
 } while ([DateTime]::UtcNow -lt $deadline)
+$output = $view.output -replace '\s', ''
+if ($output -match '^LAB_ERROR:(.+)$') {
+    $detail = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1]))
+    throw "SQL test failed: $detail"
+}
 if ($view.executionState -ne 'Succeeded' -or $view.exitCode -ne 0) {
     throw "SQL test failed ($($view.executionState)): $($view.error)"
 }
-$decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($view.output -replace '\s', '')))
+$decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($output))
 $report = $decoded | ConvertFrom-Json
 $expected = if ($Fabric) { 'Fabric SQL analytics endpoint' } else { 'Source CDC' }
 if ($report.measurement -ne $expected -or $report.retainedOrders -ne $Cycles) {

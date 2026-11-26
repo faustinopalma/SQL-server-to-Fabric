@@ -15,20 +15,20 @@ $headers = @{ Authorization = "Bearer $token" }
 $base = "https://management.azure.com/subscriptions/$($capacity.subscriptionId)/resourceGroups/$($capacity.resourceGroup)/providers/Microsoft.Fabric/capacities/$($capacity.name)"
 $version = '?api-version=2023-11-01'
 
-function Set-CapacityPower([string]$Verb, [string]$Expected) {
+function Set-CapacityPower([string]$Verb, [string[]]$Expected) {
     $current = Invoke-RestMethod "$base$version" -Headers $headers
-    if ($current.properties.state -ne $Expected) {
+    if ($current.properties.state -notin $Expected) {
         $null = Invoke-RestMethod "$base/$Verb$version" -Method Post -Headers $headers
     }
     $deadline = [DateTime]::UtcNow.AddMinutes(10)
     do {
         $current = Invoke-RestMethod "$base$version" -Headers $headers
-        if ($current.properties.state -eq $Expected -and $current.properties.provisioningState -eq 'Succeeded') {
-            return $Expected
+        if ($current.properties.state -in $Expected -and $current.properties.provisioningState -eq 'Succeeded') {
+            return $current.properties.state
         }
         Start-Sleep -Seconds 10
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw "Fabric capacity did not reach $Expected (last state: $($current.properties.state))."
+    throw "Fabric capacity did not reach $($Expected -join ' or ') (last state: $($current.properties.state))."
 }
 
 $vmArgs = @('-g', $source.resourceGroup, '-n', $source.vmName, '--subscription', $source.subscriptionId)
@@ -44,7 +44,7 @@ if ($Action -eq 'Start') {
             $expectedVm = 'PowerState/deallocated'
         }
     } finally {
-        $capacityState = Set-CapacityPower 'suspend' 'Paused'
+        $capacityState = Set-CapacityPower 'suspend' @('Paused', 'Suspended')
         Write-Host "Fabric capacity: $capacityState"
     }
 }

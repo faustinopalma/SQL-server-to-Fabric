@@ -19,7 +19,7 @@ IF (SELECT is_cdc_enabled FROM sys.databases WHERE database_id = DB_ID()) = 0
     EXEC sys.sp_cdc_enable_db;
 IF NOT EXISTS (SELECT 1 FROM cdc.change_tables WHERE capture_instance = N'dbo_Orders')
     EXEC sys.sp_cdc_enable_table @source_schema = N'dbo', @source_name = N'Orders',
-        @role_name = N'OrdersCdcReaders', @supports_net_changes = 0;
+        @role_name = N'OrdersCdcReaders', @supports_net_changes = 1, @allow_partition_switch = 0;
 GO
 CREATE OR ALTER PROCEDURE dbo.WriteOrder
     @RunId char(36),

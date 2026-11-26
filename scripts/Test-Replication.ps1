@@ -8,6 +8,7 @@ param(
     [securestring]$FabricToken,
     [securestring]$MirrorPassword,
     [ValidateRange(1, 60)][int]$CdcPollingSeconds,
+    [switch]$RepairNetChanges,
     [switch]$Initialize
 )
 
@@ -50,16 +51,50 @@ try {
         }
     }
     $source.ChangeDatabase('FabricMirrorLab')
+    if ($RepairNetChanges) {
+        if (!$Initialize) { throw 'RepairNetChanges requires Initialize.' }
+        Invoke-Query $source @'
+IF EXISTS (SELECT 1 FROM cdc.change_tables WHERE capture_instance = N'dbo_Orders' AND supports_net_changes = 0)
+BEGIN
+    EXEC sys.sp_cdc_disable_table @source_schema = N'dbo', @source_name = N'Orders', @capture_instance = N'dbo_Orders';
+    EXEC sys.sp_cdc_enable_table @source_schema = N'dbo', @source_name = N'Orders',
+        @role_name = N'OrdersCdcReaders', @supports_net_changes = 1, @allow_partition_switch = 0;
+END;
+'@
+    }
     if ($CdcPollingSeconds) {
         Invoke-Query $source @'
-IF EXISTS (SELECT 1 FROM msdb.dbo.cdc_jobs
-           WHERE database_id = DB_ID() AND job_type = N'capture' AND pollinginterval <> @Seconds)
-BEGIN
+DECLARE @JobId uniqueidentifier, @Interval bigint;
+SELECT @JobId = job_id, @Interval = pollinginterval
+FROM msdb.dbo.cdc_jobs
+WHERE database_id = DB_ID() AND job_type = N'capture';
+IF @JobId IS NULL THROW 51004, 'The SQL Server Agent CDC capture job is missing.', 1;
+IF @Interval <> @Seconds
     EXEC sys.sp_cdc_change_job @job_type = N'capture', @pollinginterval = @Seconds;
+
+DECLARE @AgentSession int = (SELECT MAX(session_id) FROM msdb.dbo.syssessions);
+IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobactivity
+           WHERE session_id = @AgentSession AND job_id = @JobId
+             AND start_execution_date IS NOT NULL AND stop_execution_date IS NULL)
+BEGIN
     EXEC sys.sp_cdc_stop_job @job_type = N'capture';
-    EXEC sys.sp_cdc_start_job @job_type = N'capture';
+    DECLARE @Deadline datetime2 = DATEADD(second, 20, SYSUTCDATETIME());
+    WHILE EXISTS (SELECT 1 FROM msdb.dbo.sysjobactivity
+                  WHERE session_id = @AgentSession AND job_id = @JobId
+                    AND start_execution_date IS NOT NULL AND stop_execution_date IS NULL)
+    BEGIN
+        IF SYSUTCDATETIME() >= @Deadline
+            THROW 51005, 'The CDC capture job did not stop in time.', 1;
+        WAITFOR DELAY '00:00:00.250';
+    END;
 END;
+EXEC sys.sp_cdc_start_job @job_type = N'capture';
 '@ @{ Seconds = $CdcPollingSeconds }
+    }
+    $job = Invoke-Query $source 'SELECT pollinginterval FROM msdb.dbo.cdc_jobs
+        WHERE database_id = DB_ID() AND job_type = N''capture'''
+    if ($null -eq $job -or ($CdcPollingSeconds -and $job.pollinginterval -ne $CdcPollingSeconds)) {
+        throw 'The SQL Server Agent CDC capture job is missing or has an unexpected polling interval.'
     }
     if ($MirrorPassword) {
         if (!$Initialize) { throw 'MirrorPassword requires Initialize.' }
@@ -166,8 +201,7 @@ IF IS_ROLEMEMBER(N'OrdersCdcReaders', N'fabric_lab_reader') <> 1
         retainedOrders = $retained.N
         retainedTotal = $retained.Total
         pollMilliseconds = $PollMilliseconds
-        cdcPollingSeconds = (Invoke-Query $source 'SELECT pollinginterval FROM msdb.dbo.cdc_jobs
-            WHERE database_id = DB_ID() AND job_type = N''capture''').pollinginterval
+        cdcPollingSeconds = $job.pollinginterval
         operations = @($results | Group-Object operation | ForEach-Object {
             $times = @($_.Group.visibilityMs | Sort-Object)
             [pscustomobject]@{
