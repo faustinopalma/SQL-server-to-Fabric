@@ -1,0 +1,74 @@
+# SQL Server to Fabric Mirroring Lab
+
+Measure how quickly a committed SQL Server transaction becomes visible to an analytical query in Microsoft Fabric. The lab uses synthetic orders, native CDC-based mirroring, and a private network path.
+
+## Architecture
+
+```text
+Synthetic orders -> SQL Server 2022 Developer on Azure VM -> SQL Server CDC
+                                      |
+                           Private TCP 1433 via
+                           Fabric VNet data gateway
+                                      |
+                         Native Fabric Mirrored Database
+                                      |
+                         OneLake Delta -> SQL analytics endpoint
+```
+
+The VM simulates an on-premises SQL Server. The gateway runs in a dedicated delegated subnet in the same VNet, and the VM has no public IP. For a physical installation, place an [on-premises data gateway](https://learn.microsoft.com/en-us/data-integration/gateway/service-gateway-install) on the source network, or use a VNet gateway with private routing to that network.
+
+| Option | Role in this lab |
+|---|---|
+| [Native SQL Server Mirroring](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server) | Continuously replicates inserts, updates, and deletes into readable OneLake tables. SQL Server 2022 uses CDC and is supported on Azure VMs. |
+| [SQL Server CDC with Eventstream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-source-sql-server-change-data-capture) | Consider when consumers need change events in Eventhouse. Reconstructing current table state adds work; measure this option separately if it fits the analytical requirement. |
+| [Open Mirroring](https://learn.microsoft.com/en-us/fabric/mirroring/open-mirroring) | Useful for sources without a suitable native connector; the publisher must package and deliver the changes. |
+
+Microsoft Learn currently lists SQL Server 2025 native mirroring for on-premises Windows instances and excludes SQL Server 2025 on Azure VMs. SQL Server 2022 Developer fits this non-production experiment.
+
+## Deploy and test
+
+Run the orchestration in PowerShell on Windows with Azure CLI signed in to the intended subscription and Fabric tenant. Use a user with Azure permissions to deploy compute, network and Fabric resources, capacity administration rights, and permission to create Fabric items and a VNet data gateway. In the Fabric portal, verify the user can open Fabric before deploying. Register Azure resource providers `Microsoft.Compute`, `Microsoft.Network`, `Microsoft.Fabric`, and `Microsoft.PowerPlatform` in **Azure portal > Subscriptions > the lab subscription > Resource providers**.
+
+Select a Fabric region with at least two unallocated CUs and a suitable available VM SKU. [Fabric quota](https://learn.microsoft.com/en-us/fabric/enterprise/fabric-quotas) is regional; checking a VM family's vCPU quota does not guarantee SKU allocation.
+
+```powershell
+$rg = '<lab-resource-group>'
+$region = 'swedencentral'
+$capacity = '<globally-unique-lowercase-capacity-name>'
+$workspace = '<unique-workspace-display-name>'
+
+.\scripts\New-SourceVm.ps1 -ResourceGroup $rg -Location $region -VmName '<sql-vm-name>'
+.\scripts\New-FabricCapacity.ps1 -ResourceGroup $rg -Location $region -Name $capacity
+.\scripts\New-FabricWorkspace.ps1 -DisplayName $workspace
+.\scripts\New-FabricGateway.ps1 -DisplayName "$workspace gateway" -GatewayCidr '10.0.1.0/28'
+.\scripts\Invoke-LabTest.ps1 -Cycles 3 -GatewayCidr '10.0.1.0/28'
+.\scripts\New-FabricMirror.ps1 -DisplayName 'MirroredOrders'
+.\scripts\Invoke-LabTest.ps1 -Cycles 10 -Fabric
+```
+
+The gateway subnet must be free and within the lab VNet. SQL is reachable only from that subnet on TCP 1433, enforced by the VM NSG and a Windows firewall rule. Azure VM Run Command and the VM-based analytics probe require outbound HTTPS and TCP 1433 to the appropriate Fabric endpoint, respectively. If the deployment uses a private subnet without outbound connectivity, provide approved explicit egress such as Azure NAT Gateway; inbound rules stay unchanged.
+
+The source preparation enables SQL Server Agent and CDC on `FabricMirrorLab.dbo.Orders`, generates a dedicated mirrored-source login, grants database `CONNECT` and `SELECT`, and includes it in the capture instance's reader role. The gateway connection defaults to encrypted SQL transport. The opt-in `-AllowUnencryptedSql` is restricted to this isolated synthetic-data lab if certificate validation blocks the experiment. Use trusted server TLS certificates for production.
+
+In the Fabric workspace, open **MirroredOrders > Monitor replication**. Verify that `dbo.Orders` has completed its initial snapshot and appears in **SQL analytics endpoint > Tables** before running the Fabric benchmark. Run [`sql/analytical-query.sql`](sql/analytical-query.sql) against that endpoint to summarize the retained synthetic orders.
+
+## Interpret latency
+
+The benchmark runs insert, update, and delete transitions on a distinct order, then inserts one retained order per cycle. It waits for each transition before issuing the next, so a delete can only pass after that row was observed in the target. It reports per-operation sample counts, median, p95 and maximum. The timer starts when the workload receives the source commit acknowledgement and stops when the target query first observes the expected state. Polling, query time, and endpoint synchronization contribute to the measured latency.
+
+Source mode probes the local CDC change table; its timings isolate the capture stage. Fabric mode measures analytical visibility and verifies final source and destination row counts. Run the initial snapshot and a warm-up separately from steady-state measurements. Compare the same capacity SKU, polling interval, workload and endpoint settings between runs. This serial latency probe does not establish a throughput ceiling or production SLA.
+
+If Fabric latency is higher than required, first identify whether source CDC capture, table replication, or SQL endpoint visibility accounts for the lag. Check automatic [SQL analytics endpoint metadata sync](https://learn.microsoft.com/en-us/fabric/data-engineering/sql-analytics-endpoint-metadata-sync) in the workspace; benchmark before and after any change. Frequent forced refreshes change what the test measures.
+
+On the lab VM, compare the default CDC capture interval with a one-second interval by repeating the Fabric benchmark with `-CdcPollingSeconds 1`. This uses [`sys.sp_cdc_change_job`](https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sys-sp-cdc-change-job-transact-sql) in `FabricMirrorLab` and restarts its capture job. Record source CPU and log activity before applying a shorter interval to a production workload. Restore the original interval using the same flag with the baseline value.
+
+## Pause and resume
+
+```powershell
+.\scripts\Set-LabPower.ps1 -Action Stop
+.\scripts\Set-LabPower.ps1 -Action Start
+```
+
+Stop deallocates the VM and suspends the F2 capacity. The VM disk, network, workspace and mirror are preserved; retained Azure resources can still incur charges. After resuming, confirm the mirror is running and the CDC backlog has cleared before benchmarking.
+
+Deployment IDs, endpoints and raw reports are written under the Git-ignored `private` directory. Windows encrypts exported credentials for the current Windows user and machine. Do not copy tokens or credentials into public documentation.
