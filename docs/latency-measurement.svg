@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="400" viewBox="0 0 1220 400" role="img" aria-labelledby="title description">
+  <title id="title">From commit acknowledgement to analytical visibility</title>
+  <desc id="description">The stopwatch starts after the source acknowledges the commit and stops on the first target query returning the expected state. A separate local CDC probe measures source capture. An insert, update, and delete are observed in sequence, followed by a retained insert.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#27806e"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 31px; font-weight: 700 }
+      .section { font-size: 18px; font-weight: 700 }
+      .detail { font-size: 15px; fill: #426073 }
+      .label { font-size: 15px; font-weight: 600 }
+    </style>
+  </defs>
+  <rect width="1220" height="400" rx="22" fill="#fff"/>
+  <text class="title" x="30" y="54">The benchmark measures when a committed change becomes queryable</text>
+  <text class="detail" x="32" y="82">A unique order key and an exact expected state identify the change in each probe.</text>
+  <g id="analytic-path">
+    <rect x="30" y="106" width="1160" height="166" rx="16" fill="#f3faf8" stroke="#88b9af"/>
+    <text class="section" x="54" y="140">Fabric SQL analytics endpoint</text>
+    <path d="M87 184H1128" fill="none" stroke="#27806e" stroke-width="3" marker-end="url(#arrow)"/>
+    <circle cx="87" cy="184" r="7" fill="#27806e"/>
+    <circle cx="343" cy="184" r="5" fill="#fff" stroke="#27806e" stroke-width="2"/>
+    <circle cx="704" cy="184" r="5" fill="#fff" stroke="#27806e" stroke-width="2"/>
+    <circle cx="1052" cy="184" r="7" fill="#27806e"/>
+    <text class="label" x="54" y="214">Commit acknowledged</text>
+    <text class="detail" x="54" y="238">Start stopwatch</text>
+    <text class="label" text-anchor="middle" x="343" y="214">CDC captures change</text>
+    <text class="detail" text-anchor="middle" x="343" y="238">Separate source-only probe</text>
+    <text class="label" text-anchor="middle" x="704" y="214">Mirroring applies change</text>
+    <text class="detail" text-anchor="middle" x="704" y="238">OneLake Delta and endpoint sync</text>
+    <text class="label" x="929" y="214">Expected state first returned</text>
+    <text class="detail" x="929" y="238">Stop stopwatch</text>
+  </g>
+  <g id="probe-cycle">
+    <text class="section" x="32" y="304">One probe cycle</text>
+    <g fill="#eaf4fc" stroke="#a2c6e2">
+      <rect x="31" y="319" width="230" height="42" rx="8"/>
+      <rect x="290" y="319" width="232" height="42" rx="8"/>
+      <rect x="551" y="319" width="244" height="42" rx="8"/>
+      <rect x="824" y="319" width="366" height="42" rx="8"/>
+    </g>
+    <g stroke="#27806e" stroke-width="2" marker-end="url(#arrow)">
+      <path d="M261 340h25"/>
+      <path d="M522 340h25"/>
+      <path d="M795 340h25"/>
+    </g>
+    <text class="label" x="48" y="346">Insert: row appears as New</text>
+    <text class="label" x="307" y="346">Update: row becomes Paid</text>
+    <text class="label" x="568" y="346">Delete: row disappears</text>
+    <text class="label" x="841" y="346">Insert a second order and retain it</text>
+    <text class="detail" x="32" y="384">The probe polls once per second and issues the next write only after the current state is visible.</text>
+  </g>
+</svg>

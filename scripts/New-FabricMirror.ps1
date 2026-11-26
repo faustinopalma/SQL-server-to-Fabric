@@ -17,10 +17,27 @@ $headers = @{ Authorization = "Bearer $token" }
 $base = 'https://api.fabric.microsoft.com/v1'
 
 $database = 'FabricMirrorLab'
+$credentials = @{
+    connectionEncryption = if ($AllowUnencryptedSql) { 'NotEncrypted' } else { 'Encrypted' }
+    skipTestConnection = $false
+    singleSignOnType = 'None'
+    credentials = @{
+        credentialType = 'Basic'
+        username = $credential.UserName
+        password = $credential.GetNetworkCredential().Password
+    }
+}
 $connectionFile = Join-Path $private 'connection.json'
 if (Test-Path $connectionFile) {
     $connection = Get-Content -Raw $connectionFile | ConvertFrom-Json
     if ($connection.gatewayId -ne $gateway.id) { throw 'Saved SQL connection uses a different gateway.' }
+    if ($connection.credentialDetails.connectionEncryption -ne $credentials.connectionEncryption) {
+        $change = @{ connectivityType = 'VirtualNetworkGateway'; credentialDetails = $credentials } | ConvertTo-Json -Depth 6
+        $connection = Invoke-RestMethod "$base/connections/$($connection.id)" -Method Patch -Headers $headers `
+            -ContentType 'application/json' -Body $change
+        if (!$connection.id) { throw 'Fabric did not update the SQL connection.' }
+        $connection | ConvertTo-Json -Depth 6 | Set-Content $connectionFile
+    }
 } else {
     $connectionRequest = @{
         connectivityType = 'VirtualNetworkGateway'
@@ -35,16 +52,7 @@ if (Test-Path $connectionFile) {
                 @{ dataType = 'Text'; name = 'database'; value = $database }
             )
         }
-        credentialDetails = @{
-            connectionEncryption = if ($AllowUnencryptedSql) { 'NotEncrypted' } else { 'Encrypted' }
-            skipTestConnection = $false
-            singleSignOnType = 'None'
-            credentials = @{
-                credentialType = 'Basic'
-                username = $credential.UserName
-                password = $credential.GetNetworkCredential().Password
-            }
-        }
+        credentialDetails = $credentials
     }
     $connection = Invoke-RestMethod "$base/connections" -Method Post -Headers $headers `
         -ContentType 'application/json' -Body ($connectionRequest | ConvertTo-Json -Depth 8)
@@ -115,7 +123,7 @@ do {
     $status = Invoke-RestMethod "$item/getMirroringStatus" -Method Post -Headers $headers
     if ($status.status -eq 'Running') { break }
     if ($status.status -notin 'Initialized', 'Starting') {
-        throw "Mirroring entered unexpected status: $($status.status)."
+        throw "Mirroring entered $($status.status): $($status.error.message)"
     }
 } while ([DateTime]::UtcNow -lt $deadline)
 if ($status.status -ne 'Running') { throw 'Mirroring did not become Running.' }

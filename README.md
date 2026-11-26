@@ -2,18 +2,11 @@
 
 Measure how quickly a committed SQL Server transaction becomes visible to an analytical query in Microsoft Fabric. The lab uses synthetic orders, native CDC-based mirroring, and a private network path.
 
+See [lab validation](RESULTS.md) for measured results.
+
 ## Architecture
 
-```text
-Synthetic orders -> SQL Server 2022 Developer on Azure VM -> SQL Server CDC
-                                      |
-                           Private TCP 1433 via
-                           Fabric VNet data gateway
-                                      |
-                         Native Fabric Mirrored Database
-                                      |
-                         OneLake Delta -> SQL analytics endpoint
-```
+![Architecture: private SQL Server to Fabric Mirroring](docs/architecture.svg)
 
 The VM simulates an on-premises SQL Server. The gateway runs in a dedicated delegated subnet in the same VNet, and the VM has no public IP. For a physical installation, place an [on-premises data gateway](https://learn.microsoft.com/en-us/data-integration/gateway/service-gateway-install) on the source network, or use a VNet gateway with private routing to that network.
 
@@ -27,7 +20,7 @@ Microsoft Learn currently lists SQL Server 2025 native mirroring for on-premises
 
 ## Deploy and test
 
-Run the orchestration in PowerShell on Windows with Azure CLI signed in to the intended subscription and Fabric tenant. Use a user with Azure permissions to deploy compute, network and Fabric resources, capacity administration rights, and permission to create Fabric items and a VNet data gateway. In the Fabric portal, verify the user can open Fabric before deploying. Register Azure resource providers `Microsoft.Compute`, `Microsoft.Network`, `Microsoft.Fabric`, and `Microsoft.PowerPlatform` in **Azure portal > Subscriptions > the lab subscription > Resource providers**.
+Run the orchestration in PowerShell 7 on Windows with Azure CLI signed in to the intended subscription and Fabric tenant. Use a user with Azure permissions to deploy compute, network and Fabric resources, capacity administration rights, and permission to create Fabric items and a [VNet data gateway](https://learn.microsoft.com/en-us/data-integration/vnet/create-data-gateways). In the Fabric portal, verify the user can open Fabric before deploying. Register Azure resource providers `Microsoft.Compute`, `Microsoft.Network`, `Microsoft.Fabric`, and `Microsoft.PowerPlatform` in **Azure portal > Subscriptions > the lab subscription > Resource providers**.
 
 Select a Fabric region with at least two unallocated CUs and a suitable available VM SKU. [Fabric quota](https://learn.microsoft.com/en-us/fabric/enterprise/fabric-quotas) is regional; checking a VM family's vCPU quota does not guarantee SKU allocation.
 
@@ -54,6 +47,8 @@ In the Fabric workspace, open **MirroredOrders > Monitor replication**. Verify t
 
 ## Interpret latency
 
+![Measurement: from commit acknowledgement to analytical visibility](docs/latency-measurement.svg)
+
 The benchmark runs insert, update, and delete transitions on a distinct order, then inserts one retained order per cycle. It waits for each transition before issuing the next, so a delete can only pass after that row was observed in the target. It reports per-operation sample counts, median, p95 and maximum. The timer starts when the workload receives the source commit acknowledgement and stops when the target query first observes the expected state. Polling, query time, and endpoint synchronization contribute to the measured latency.
 
 Source mode probes the local CDC change table; its timings isolate the capture stage. Fabric mode measures analytical visibility and verifies final source and destination row counts. Run the initial snapshot and a warm-up separately from steady-state measurements. Compare the same capacity SKU, polling interval, workload and endpoint settings between runs. This serial latency probe does not establish a throughput ceiling or production SLA.
@@ -72,3 +67,5 @@ On the lab VM, compare the default CDC capture interval with a one-second interv
 Stop deallocates the VM and suspends the F2 capacity. The VM disk, network, workspace and mirror are preserved; retained Azure resources can still incur charges. After resuming, confirm the mirror is running and the CDC backlog has cleared before benchmarking.
 
 Deployment IDs, endpoints and raw reports are written under the Git-ignored `private` directory. Windows encrypts exported credentials for the current Windows user and machine. Do not copy tokens or credentials into public documentation.
+
+The architecture uses official [Azure](https://learn.microsoft.com/en-us/azure/architecture/icons/) and [Fabric](https://learn.microsoft.com/en-us/fabric/fundamentals/icons) icons under Microsoft's documentation and architectural-diagram terms.

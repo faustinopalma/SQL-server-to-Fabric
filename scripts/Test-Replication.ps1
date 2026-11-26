@@ -74,6 +74,19 @@ GRANT CONNECT, SELECT TO fabric_lab_reader;
 IF IS_ROLEMEMBER(N'OrdersCdcReaders', N'fabric_lab_reader') <> 1
     ALTER ROLE OrdersCdcReaders ADD MEMBER fabric_lab_reader;
 '@ @{ Password = [pscredential]::new('sql', $MirrorPassword).GetNetworkCredential().Password }
+        $login = [System.Data.SqlClient.SqlConnectionStringBuilder]::new(
+            'Server=tcp:127.0.0.1,1433;Database=FabricMirrorLab;Encrypt=True;TrustServerCertificate=True')
+        $login['User ID'] = 'fabric_lab_reader'
+        $login['Password'] = [pscredential]::new('sql', $MirrorPassword).GetNetworkCredential().Password
+        $reader = [System.Data.SqlClient.SqlConnection]::new($login.ConnectionString)
+        try {
+            $reader.Open()
+            Invoke-Query $reader 'SELECT TOP (0) OrderId FROM dbo.Orders'
+            $minLsn = Invoke-Query $reader "SELECT sys.fn_cdc_get_min_lsn('dbo_Orders') AS MinLsn"
+            if ($minLsn.MinLsn -is [DBNull] -or -not ($minLsn.MinLsn | Where-Object { $_ -ne 0 })) {
+                throw 'The mirror login cannot access the Orders CDC capture instance.'
+            }
+        } finally { $reader.Dispose() }
     }
     if ($FabricEndpoint -or $MirrorName -or $FabricToken) {
         if (-not ($FabricEndpoint -and $MirrorName -and $FabricToken)) {

@@ -61,7 +61,8 @@ try {
     [IO.File]::WriteAllBytes("`$work\sql\setup.sql", [Convert]::FromBase64String('$setup'))
     [IO.File]::WriteAllBytes("`$work\scripts\Test-Replication.ps1", [Convert]::FromBase64String('$test'))
     $prepare
-    & "`$work\scripts\Test-Replication.ps1" $testArgs
+    `$report = & "`$work\scripts\Test-Replication.ps1" $testArgs
+    [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(`$report))
 } finally {
     if (Test-Path "`$work\sql\setup.sql") { Remove-Item "`$work\sql\setup.sql" }
     if (Test-Path "`$work\scripts\Test-Replication.ps1") { Remove-Item "`$work\scripts\Test-Replication.ps1" }
@@ -99,10 +100,18 @@ do {
 if ($view.executionState -ne 'Succeeded' -or $view.exitCode -ne 0) {
     throw "SQL test failed ($($view.executionState)): $($view.error)"
 }
-$report = $view.output | ConvertFrom-Json
+$decoded = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($view.output -replace '\s', '')))
+$report = $decoded | ConvertFrom-Json
 $expected = if ($Fabric) { 'Fabric SQL analytics endpoint' } else { 'Source CDC' }
 if ($report.measurement -ne $expected -or $report.retainedOrders -ne $Cycles) {
     throw 'Unexpected SQL validation report.'
+}
+foreach ($operation in 'INSERT', 'UPDATE', 'DELETE') {
+    $metric = @($report.operations | Where-Object operation -eq $operation)
+    $samples = if ($operation -eq 'INSERT') { 2 * $Cycles } else { $Cycles }
+    if ($metric.Count -ne 1 -or $metric[0].samples -ne $samples -or $null -eq $metric[0].p95Ms) {
+        throw "Unexpected report metrics for $operation."
+    }
 }
 $file = if ($Fabric) { 'fabric-benchmark-result.json' } else { 'source-smoke-result.json' }
 $report | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $private "$($report.runId)-$file")
