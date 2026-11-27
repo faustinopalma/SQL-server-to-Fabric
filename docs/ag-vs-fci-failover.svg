@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-labelledby="title description">
+  <title id="title">Failover sequence of an FCI and of an availability group</title>
+  <desc id="description">FCI: the cluster detects a failure or receives a move request, takes the shared disk on the other node, starts the SQL Server service, which runs crash recovery, and brings the virtual network name and IP online. AG: the cluster moves the availability group role to the synchronized secondary, which is already running with the log redone; it becomes primary after undoing in-flight transactions, and the listener IP comes online on it. Lab client write outages: FCI 14 s planned and 25 s on node loss; AG 9 s planned and 19 s on node loss.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#32647b" />
+    </marker>
+    <marker id="arrow-warn" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#b45309" />
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 28px; font-weight: 700 }
+      .section { font-size: 18px; font-weight: 700 }
+      .card-title { font-size: 16px; font-weight: 700 }
+      .detail { font-size: 13.5px; fill: #426073 }
+      .small { font-size: 12.5px; fill: #426073 }
+      .caption { font-size: 13px; font-weight: 600; fill: #32647b }
+      .metric { font-size: 22px; font-weight: 700; fill: #16866e }
+      .warn-title { font-size: 15px; font-weight: 700; fill: #8a3c00 }
+      .warn { font-size: 13.5px; fill: #6b3a10 }
+      .step { font-size: 15px; font-weight: 700; fill: #ffffff }
+      .link { fill: none; stroke: #32647b; stroke-width: 2; marker-end: url(#arrow) }
+      .link-warn { fill: none; stroke: #b45309; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#arrow-warn) }
+      .standby { fill: none; stroke: #91b9d5; stroke-width: 2; stroke-dasharray: 5 4 }
+      .tunnel { stroke-dasharray: 4 3 }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1280" height="560" rx="22" fill="#fff" />
+  <text class="title" x="30" y="50">An AG fails over by changing roles; an FCI restarts the instance elsewhere</text>
+  <text class="detail" x="32" y="77">What happens between the failure and the first successful client write  |  lab outages measured by the synthetic workload</text>
+  <g id="row-fci">
+    <rect x="30" y="110" width="130" height="160" rx="12" fill="#f6fbff" stroke="#91b9d5" />
+    <text class="section" x="50" y="150">FCI</text>
+    <text class="small" x="50" y="176">Client outage</text>
+    <text class="small" x="50" y="202">Planned</text>
+    <text class="metric" x="50" y="220" style="font-size:18px">14 s</text>
+    <text class="small" x="50" y="238">Node loss</text>
+    <text class="metric" x="50" y="256" style="font-size:18px">25 s</text>
+    <rect x="182" y="110" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="206" cy="138" r="14" fill="#3584bb" />
+    <text class="step" x="201" y="143">1</text>
+    <text class="card-title" x="230" y="144">Failure or move</text>
+    <text class="detail" x="200" y="182">Owner node lost or</text>
+    <text class="detail" x="200" y="206">move requested</text>
+    <path class="link" d="M427 190H450" />
+    <rect x="452" y="110" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="476" cy="138" r="14" fill="#3584bb" />
+    <text class="step" x="471" y="143">2</text>
+    <text class="card-title" x="500" y="144">Disk arbitration</text>
+    <text class="detail" x="470" y="182">Cluster brings the</text>
+    <text class="detail" x="470" y="206">shared disk online</text>
+    <text class="detail" x="470" y="230">on the other node</text>
+    <path class="link" d="M697 190H720" />
+    <rect x="722" y="110" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="746" cy="138" r="14" fill="#3584bb" />
+    <text class="step" x="741" y="143">3</text>
+    <text class="card-title" x="770" y="144">Instance start</text>
+    <text class="detail" x="740" y="182">SQL Server starts and</text>
+    <text class="detail" x="740" y="206">runs crash recovery</text>
+    <text class="detail" x="740" y="230">(redo and undo)</text>
+    <path class="link" d="M967 190H990" />
+    <rect x="992" y="110" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="1016" cy="138" r="14" fill="#3584bb" />
+    <text class="step" x="1011" y="143">4</text>
+    <text class="card-title" x="1040" y="144">Name online</text>
+    <text class="detail" x="1010" y="182">VNN and IP online,</text>
+    <text class="detail" x="1010" y="206">probe moves the ILB,</text>
+    <text class="detail" x="1010" y="230">clients reconnect</text>
+  </g>
+  <g id="row-ag">
+    <rect x="30" y="300" width="130" height="160" rx="12" fill="#f6fbff" stroke="#91b9d5" />
+    <text class="section" x="50" y="340">AG</text>
+    <text class="small" x="50" y="366">Client outage</text>
+    <text class="small" x="50" y="392">Planned</text>
+    <text class="metric" x="50" y="410" style="font-size:18px">9 s</text>
+    <text class="small" x="50" y="428">Node loss</text>
+    <text class="metric" x="50" y="446" style="font-size:18px">19 s</text>
+    <rect x="182" y="300" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="206" cy="328" r="14" fill="#16866e" />
+    <text class="step" x="201" y="333">1</text>
+    <text class="card-title" x="230" y="334">Failure or failover</text>
+    <text class="detail" x="200" y="372">Primary lost or</text>
+    <text class="detail" x="200" y="396">FAILOVER command</text>
+    <path class="link" d="M427 380H450" />
+    <rect x="452" y="300" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="476" cy="328" r="14" fill="#16866e" />
+    <text class="step" x="471" y="333">2</text>
+    <text class="card-title" x="500" y="334">Role change</text>
+    <text class="detail" x="470" y="372">Cluster moves the AG</text>
+    <text class="detail" x="470" y="396">role to the synchronized</text>
+    <text class="detail" x="470" y="420">secondary</text>
+    <path class="link" d="M697 380H720" />
+    <rect x="722" y="300" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="746" cy="328" r="14" fill="#16866e" />
+    <text class="step" x="741" y="333">3</text>
+    <text class="card-title" x="770" y="334">New primary</text>
+    <text class="detail" x="740" y="372">Instance already running,</text>
+    <text class="detail" x="740" y="396">log already redone;</text>
+    <text class="detail" x="740" y="420">undo in-flight only</text>
+    <path class="link" d="M967 380H990" />
+    <rect x="992" y="300" width="245" height="160" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+    <circle cx="1016" cy="328" r="14" fill="#16866e" />
+    <text class="step" x="1011" y="333">4</text>
+    <text class="card-title" x="1040" y="334">Listener online</text>
+    <text class="detail" x="1010" y="372">Listener IP online,</text>
+    <text class="detail" x="1010" y="396">probe moves the ILB,</text>
+    <text class="detail" x="1010" y="420">clients reconnect</text>
+  </g>
+  <rect x="30" y="482" width="1220" height="50" rx="12" fill="#f6fbff" stroke="#91b9d5" />
+  <text class="detail" x="48" y="512">Client outage: longest time one write of the 10 operations per second workload spent retrying, from its first failed attempt to success.</text>
+</svg>

@@ -48,7 +48,7 @@ Notes:
 - Endpoint visibility added between 0 and 200 s on top of landing, which explains most of the end-to-end tail. The standalone lab, also on F2, measured an end-to-end median of about 30 s (see [RESULTS.md](../../RESULTS.md)) with 12 sequential changes at low rate. The higher values here are attributed to batch timing and endpoint refresh under a sustained 10 operations per second, which the FCI does not influence. This is an inference from two different workloads.
 - In the node loss run, SQL Server recovery on the surviving node rolled forward 5,157 transactions in 2 s. The workload saw a longest gap of 40 s between consecutive commits, including client retry back-off.
 - The baseline watcher window ended while the last 53 events were still in flight; the final parity query confirmed all 3,000.
-- In the node loss run, the status API returned 401 after the cached token expired, so landing statistics cover 3,321 of 4,200 events. The watcher now refreshes its tokens every 15 minutes.
+- In the node loss run, the status API returned 401 after the cached token expired, so landing statistics cover 3,321 of 4,200 events. The watcher now refreshes its tokens every 5 minutes.
 - `processedRows` grew monotonically from 3,000 to 7,200 during the planned move and continued from there in the node loss run. A reseed would have restarted the counter with a full snapshot.
 
 ### Parity after all runs

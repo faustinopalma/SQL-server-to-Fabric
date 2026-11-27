@@ -1,18 +1,18 @@
 # SQL Server to Fabric: three lab topologies
 
-The [FCI lab](../labs/fci/README.md) is the only scenario in scope for new deployment and failover validation. The standalone lab remains a historical baseline, and the AG pattern is included for comparison.
+The [FCI lab](../labs/fci/README.md) and the [AG lab](../labs/ag/README.md) test native mirroring through failovers with the same workload and tools; [AG and FCI compared](ag-vs-fci.md) explains the differences. The standalone lab remains the latency baseline.
 
 | Topology | Replication path | Failover test |
 |---|---|---|
 | [Standalone SQL Server 2022 VM](../README.md) | Native Fabric Mirroring over a VNet data gateway | Latency baseline without source failover. See the [measured results](../RESULTS.md). |
-| Always On availability group (AG) | Native Fabric Mirroring connects to the primary through the AG listener | Reference design only. A failover test would move the primary between two synchronous replicas and verify that the same mirror catches up. |
+| [Always On availability group (AG)](../labs/ag/README.md) | Native Fabric Mirroring connects to the primary through the AG listener over a VNet data gateway (supported) | Tested: the same mirror survived a planned failover and an abrupt loss of the primary without reseed and with exact parity. After the node loss, CDC capture waited for the lost synchronous replica until it was switched to asynchronous commit. See the [AG results](../labs/ag/native-mirror-results.md). |
 | [SQL Server failover cluster instance (FCI)](../labs/fci/README.md) | Native Fabric Mirroring over a VNet data gateway (documented as unsupported, tested in the lab), or an external publisher that reads CDC through the FCI virtual name and writes to Fabric Open Mirroring | Native path tested: the same mirror survived a planned move and an abrupt node loss without reseed and with exact parity. See the [FCI results](../labs/fci/native-mirror-results.md). |
 
 ## Availability group: the listener and CDC must both follow the primary
 
 Use two independent SQL Server 2022 Developer instances with synchronous commit, automatic failover, and a WSFC witness. Point the Fabric source connection at the **AG listener**, and allow the VNet gateway subnet to reach its private SQL port. Create the Fabric SQL login on both replicas with matching SID and password. Run SQL Server Agent on both instances. CDC change tables follow the database, while the capture and cleanup jobs live in each instance's `msdb`. Configure both jobs locally and automate their activation on the primary and deactivation on the secondary.
 
-Run a planned failover, then a loss-of-primary test from a synchronized state. Keep the Fabric item and its mirroring configuration in place. Measure SQL write recovery and analytical visibility separately. The test passes when the same mirrored table catches up to the exact source state without restarting the mirror or reseeding it.
+In the [AG lab](../labs/ag/native-mirror-results.md), a guard job on each replica enables the CDC jobs on the primary every 10 s. The mirror stayed `Running` through a planned failover (9.3 s client outage) and the loss of the primary VM (18.9 s), with no reseed and exact parity. After the node loss, CDC capture stopped, because it processes only log that every synchronous secondary has hardened; Fabric received no changes for 6 minutes, until the lost replica was switched to asynchronous commit with trace flag 1448. Plan an alert and a runbook for that step.
 
 ## FCI: the same instance moves behind one virtual name
 

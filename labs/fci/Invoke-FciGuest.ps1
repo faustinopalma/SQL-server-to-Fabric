@@ -135,9 +135,13 @@ try {
 }
 "@
 }
-$token = az account get-access-token --subscription $config.subscription --query accessToken -o tsv
-if ($LASTEXITCODE -ne 0 -or !$token) { throw 'Could not obtain an Azure management token.' }
-$headers = @{ Authorization = "Bearer $token" }
+function Get-ArmHeaders {
+    $token = az account get-access-token --subscription $config.subscription --query accessToken -o tsv
+    if ($LASTEXITCODE -ne 0 -or !$token) { throw 'Could not obtain an Azure management token.' }
+    @{ Authorization = "Bearer $token" }
+}
+$headers = Get-ArmHeaders
+$tokenClock = [Diagnostics.Stopwatch]::StartNew()
 $uri = "https://management.azure.com/subscriptions/$($config.subscription)/resourceGroups/$($config.resourceGroup)/providers/Microsoft.Compute/virtualMachines/$vm/runCommands/fci$Phase`?api-version=2024-07-01"
 # A managed Run Command is an ARM resource: re-PUTting an identical body is a no-op that returns the
 # previous execution's output. The nonce forces a new execution; the start-time check rejects stale views.
@@ -153,6 +157,8 @@ $null = Invoke-RestMethod $uri -Method Put -Headers $headers -ContentType 'appli
 $deadline = [DateTime]::UtcNow.AddMinutes(31)
 do {
     Start-Sleep -Seconds 5
+    # Azure CLI can hand out a cached token close to expiry; long phases outlive it.
+    if ($tokenClock.Elapsed.TotalMinutes -gt 5) { $headers = Get-ArmHeaders; $tokenClock.Restart() }
     $result = Invoke-RestMethod "$uri&`$expand=instanceView" -Headers $headers
     $view = $result.properties.instanceView
     if ($view.executionState -in 'Succeeded','Failed','Canceled','TimedOut') { break }

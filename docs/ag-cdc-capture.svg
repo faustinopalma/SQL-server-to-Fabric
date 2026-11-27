@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="660" viewBox="0 0 1280 660" role="img" aria-labelledby="title description">
+  <title id="title">Change data capture and Fabric mirroring on an availability group</title>
+  <desc id="description">On the primary replica the CDC capture job reads the transaction log and writes change tables inside the database, so the change tables replicate to the secondary with the rest of the data. Capture and cleanup jobs live in msdb and exist on each replica; a guard job enables them on the primary and disables them on the secondary. Fabric reads the change tables through the listener and the VNet data gateway. Capture only processes log records that every synchronous secondary has hardened, so while a synchronous secondary is unavailable no new changes reach Fabric.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#32647b" />
+    </marker>
+    <marker id="arrow-warn" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0L8 4 0 8Z" fill="#b45309" />
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 28px; font-weight: 700 }
+      .section { font-size: 18px; font-weight: 700 }
+      .card-title { font-size: 16px; font-weight: 700 }
+      .detail { font-size: 13.5px; fill: #426073 }
+      .small { font-size: 12.5px; fill: #426073 }
+      .caption { font-size: 13px; font-weight: 600; fill: #32647b }
+      .metric { font-size: 22px; font-weight: 700; fill: #16866e }
+      .warn-title { font-size: 15px; font-weight: 700; fill: #8a3c00 }
+      .warn { font-size: 13.5px; fill: #6b3a10 }
+      .step { font-size: 15px; font-weight: 700; fill: #ffffff }
+      .link { fill: none; stroke: #32647b; stroke-width: 2; marker-end: url(#arrow) }
+      .link-warn { fill: none; stroke: #b45309; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#arrow-warn) }
+      .standby { fill: none; stroke: #91b9d5; stroke-width: 2; stroke-dasharray: 5 4 }
+      .tunnel { stroke-dasharray: 4 3 }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1280" height="660" rx="22" fill="#fff" />
+  <text class="title" x="30" y="50">CDC on an AG follows the primary, and waits for every synchronous secondary</text>
+  <text class="detail" x="32" y="77">Where the capture jobs run, what the AG replicates, and why a missing synchronous replica stops the feed to Fabric</text>
+  <g id="primary">
+  <rect x="30" y="100" width="520" height="300" rx="12" fill="#f6fbff" stroke="#91b9d5" />
+  <g id="i15" transform="translate(46 114)"><svg width="28" height="28" id="i15-b1cfe86c-f00b-4507-bce2-50d07e45fe96" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="i15-b39dcf83-187e-4c64-98df-431bb60809d2" x1="0.5" y1="10.04" x2="13.18" y2="10.04" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#005ba1" /><stop offset="0.07" stop-color="#0060a9" /><stop offset="0.36" stop-color="#0071c8" /><stop offset="0.52" stop-color="#0078d4" /><stop offset="0.64" stop-color="#0074cd" /><stop offset="0.82" stop-color="#006abb" /><stop offset="1" stop-color="#005ba1" /></linearGradient></defs><path d="M6.84,5.09c-3.5,0-6.34-1-6.34-2.3V15c0,1.26,2.79,2.28,6.25,2.3h.09c3.5,0,6.34-1,6.34-2.3V2.79C13.18,4.06,10.34,5.09,6.84,5.09Z" fill="url(#i15-b39dcf83-187e-4c64-98df-431bb60809d2)" /><path d="M13.18,2.79c0,1.27-2.84,2.3-6.34,2.3S.5,4.06.5,2.79,3.34.49,6.84.49s6.34,1,6.34,2.3" fill="#e8e8e8" /><path d="M11.7,2.6c0,.81-2.18,1.46-4.86,1.46S2,3.41,2,2.6,4.16,1.14,6.84,1.14,11.7,1.8,11.7,2.6" fill="#50e6ff" /><path d="M6.84,2.94A12,12,0,0,0,3,3.49a11.25,11.25,0,0,0,3.85.57,11.25,11.25,0,0,0,3.85-.57A12,12,0,0,0,6.84,2.94Z" fill="#198ab3" /><path d="M10.74,11.1V7.72H9.81v4.14h2.46V11.1ZM3.59,9.43a1.92,1.92,0,0,1-.51-.31A.44.44,0,0,1,3,8.8a.38.38,0,0,1,.16-.31.72.72,0,0,1,.42-.11,1.67,1.67,0,0,1,1,.29V7.81a2.67,2.67,0,0,0-1-.16A1.74,1.74,0,0,0,2.38,8a1.13,1.13,0,0,0-.41.9c0,.51.32.91,1,1.21a2.9,2.9,0,0,1,.61.36.4.4,0,0,1,.16.32.38.38,0,0,1-.16.31.75.75,0,0,1-.45.12A1.6,1.6,0,0,1,2,10.77v.93a2.29,2.29,0,0,0,1.07.23,2,2,0,0,0,1.18-.32,1.1,1.1,0,0,0,.43-.92,1,1,0,0,0-.25-.7A2.42,2.42,0,0,0,3.59,9.43ZM8.79,11a2.4,2.4,0,0,0,.33-1.27,2.32,2.32,0,0,0-.25-1.1,1.81,1.81,0,0,0-.7-.75,2,2,0,0,0-1-.26,2.18,2.18,0,0,0-1.09.27,1.87,1.87,0,0,0-.73.77,2.41,2.41,0,0,0-.26,1.15,2.26,2.26,0,0,0,.24,1.05,1.83,1.83,0,0,0,.68.75,2,2,0,0,0,1,.29l.85,1H9.05l-1.2-1.11A1.81,1.81,0,0,0,8.79,11Zm-.93-.26a1,1,0,0,1-1.53,0,1.51,1.51,0,0,1-.28-1,1.48,1.48,0,0,1,.29-1,.92.92,0,0,1,.78-.37.89.89,0,0,1,.75.37,1.62,1.62,0,0,1,.27,1A1.46,1.46,0,0,1,7.86,10.77Z" fill="#f2f2f2" /><path d="M14.81,17.49l.24-.79.47-.27.81.36.52-.53V16.2l-.37-.71.22-.5.81-.29.09,0v-.73l-.1,0-.8-.24-.26-.46.35-.82-.53-.51H16.2l-.71.36L15,12l-.32-.89h-.74l0,.11-.24.79-.51.22-.87-.4-.51.53.05.1.38.74-.2.51L11.1,14v.74l.11,0,.79.24.22.51-.39.86.53.52.09-.05.74-.38.51.2.34.89h.73Zm-1.2-2.36a1.06,1.06,0,1,1,1.49-1.52,1.06,1.06,0,0,1-1.49,1.52Z" fill="#949494" /></svg></g>
+  <text class="section" x="84" y="135">Primary replica</text>
+  <rect x="50" y="160" width="150" height="92" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+  <text class="card-title" x="64" y="188">Transaction</text>
+  <text class="card-title" x="64" y="208">log</text>
+  <text class="small" x="64" y="236">Hardened locally</text>
+  <path class="link" d="M200 206H232" />
+  <rect x="233" y="160" width="150" height="92" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+  <text class="card-title" x="247" y="188">Capture job</text>
+  <text class="small" x="247" y="212">Enabled, running</text>
+  <text class="small" x="247" y="232">Polling 1 s</text>
+  <path class="link" d="M383 206H412" />
+  <rect x="413" y="160" width="120" height="92" rx="12" fill="#eaf8f4" stroke="#82bcae" />
+  <text class="card-title" x="427" y="188">Change</text>
+  <text class="card-title" x="427" y="208">tables</text>
+  <text class="small" x="427" y="236">In the database</text>
+  <rect x="50" y="272" width="483" height="110" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+  <text class="card-title" x="64" y="298">msdb on this replica</text>
+  <text class="detail" x="64" y="322">cdc.&lt;db&gt;_capture and cdc.&lt;db&gt;_cleanup jobs</text>
+  <text class="detail" x="64" y="344">Guard job every 10 s: enable and start CDC jobs here</text>
+  <text class="detail" x="64" y="366">because this replica is primary</text>
+  </g>
+  <g id="secondary">
+  <rect x="30" y="430" width="520" height="200" rx="12" fill="#f6fbff" stroke="#91b9d5" />
+  <g id="i16" transform="translate(46 444)"><svg width="28" height="28" id="i16-b1cfe86c-f00b-4507-bce2-50d07e45fe96" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="i16-b39dcf83-187e-4c64-98df-431bb60809d2" x1="0.5" y1="10.04" x2="13.18" y2="10.04" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#005ba1" /><stop offset="0.07" stop-color="#0060a9" /><stop offset="0.36" stop-color="#0071c8" /><stop offset="0.52" stop-color="#0078d4" /><stop offset="0.64" stop-color="#0074cd" /><stop offset="0.82" stop-color="#006abb" /><stop offset="1" stop-color="#005ba1" /></linearGradient></defs><path d="M6.84,5.09c-3.5,0-6.34-1-6.34-2.3V15c0,1.26,2.79,2.28,6.25,2.3h.09c3.5,0,6.34-1,6.34-2.3V2.79C13.18,4.06,10.34,5.09,6.84,5.09Z" fill="url(#i16-b39dcf83-187e-4c64-98df-431bb60809d2)" /><path d="M13.18,2.79c0,1.27-2.84,2.3-6.34,2.3S.5,4.06.5,2.79,3.34.49,6.84.49s6.34,1,6.34,2.3" fill="#e8e8e8" /><path d="M11.7,2.6c0,.81-2.18,1.46-4.86,1.46S2,3.41,2,2.6,4.16,1.14,6.84,1.14,11.7,1.8,11.7,2.6" fill="#50e6ff" /><path d="M6.84,2.94A12,12,0,0,0,3,3.49a11.25,11.25,0,0,0,3.85.57,11.25,11.25,0,0,0,3.85-.57A12,12,0,0,0,6.84,2.94Z" fill="#198ab3" /><path d="M10.74,11.1V7.72H9.81v4.14h2.46V11.1ZM3.59,9.43a1.92,1.92,0,0,1-.51-.31A.44.44,0,0,1,3,8.8a.38.38,0,0,1,.16-.31.72.72,0,0,1,.42-.11,1.67,1.67,0,0,1,1,.29V7.81a2.67,2.67,0,0,0-1-.16A1.74,1.74,0,0,0,2.38,8a1.13,1.13,0,0,0-.41.9c0,.51.32.91,1,1.21a2.9,2.9,0,0,1,.61.36.4.4,0,0,1,.16.32.38.38,0,0,1-.16.31.75.75,0,0,1-.45.12A1.6,1.6,0,0,1,2,10.77v.93a2.29,2.29,0,0,0,1.07.23,2,2,0,0,0,1.18-.32,1.1,1.1,0,0,0,.43-.92,1,1,0,0,0-.25-.7A2.42,2.42,0,0,0,3.59,9.43ZM8.79,11a2.4,2.4,0,0,0,.33-1.27,2.32,2.32,0,0,0-.25-1.1,1.81,1.81,0,0,0-.7-.75,2,2,0,0,0-1-.26,2.18,2.18,0,0,0-1.09.27,1.87,1.87,0,0,0-.73.77,2.41,2.41,0,0,0-.26,1.15,2.26,2.26,0,0,0,.24,1.05,1.83,1.83,0,0,0,.68.75,2,2,0,0,0,1,.29l.85,1H9.05l-1.2-1.11A1.81,1.81,0,0,0,8.79,11Zm-.93-.26a1,1,0,0,1-1.53,0,1.51,1.51,0,0,1-.28-1,1.48,1.48,0,0,1,.29-1,.92.92,0,0,1,.78-.37.89.89,0,0,1,.75.37,1.62,1.62,0,0,1,.27,1A1.46,1.46,0,0,1,7.86,10.77Z" fill="#f2f2f2" /><path d="M14.81,17.49l.24-.79.47-.27.81.36.52-.53V16.2l-.37-.71.22-.5.81-.29.09,0v-.73l-.1,0-.8-.24-.26-.46.35-.82-.53-.51H16.2l-.71.36L15,12l-.32-.89h-.74l0,.11-.24.79-.51.22-.87-.4-.51.53.05.1.38.74-.2.51L11.1,14v.74l.11,0,.79.24.22.51-.39.86.53.52.09-.05.74-.38.51.2.34.89h.73Zm-1.2-2.36a1.06,1.06,0,1,1,1.49-1.52,1.06,1.06,0,0,1-1.49,1.52Z" fill="#949494" /></svg></g>
+  <text class="section" x="84" y="465">Synchronous secondary replica</text>
+  <rect x="50" y="488" width="150" height="72" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+  <text class="card-title" x="64" y="514">Log hardened</text>
+  <text class="small" x="64" y="540">then redone</text>
+  <rect x="233" y="488" width="300" height="72" rx="12" fill="#eaf8f4" stroke="#82bcae" />
+  <text class="card-title" x="247" y="514">Change tables (replicated copy)</text>
+  <text class="small" x="247" y="540">Arrive with the rest of the database</text>
+  <text class="detail" x="64" y="590">Own msdb: same CDC jobs, kept disabled and stopped by the guard.</text>
+  <text class="detail" x="64" y="612">After a failover the guard on the new primary enables and starts them.</text>
+  </g>
+  <path class="link" d="M50 206H40V524H48" />
+  <text class="caption" x="60" y="420">Log blocks, synchronous commit</text>
+  <g id="rule">
+  <rect x="580" y="430" width="670" height="200" rx="12" fill="#fff7ed" stroke="#f0b37e" />
+  <text class="warn-title" x="600" y="462">Capture reads only log hardened on every synchronous secondary</text>
+  <text class="warn" x="600" y="492">If the synchronous secondary is down, the primary keeps accepting writes</text>
+  <text class="warn" x="600" y="514">(the replica is no longer synchronizing), but capture stops at the last</text>
+  <text class="warn" x="600" y="536">LSN the secondary hardened. Fabric receives nothing new until the replica</text>
+  <text class="warn" x="600" y="558">returns, is removed from the AG, or runs in asynchronous commit with</text>
+  <text class="warn" x="600" y="580">trace flag 1448, which lets capture pass asynchronous replicas.</text>
+  <text class="warn-title" x="600" y="612">Lab: feed paused 6 min until Relax, then caught up in 30 s</text>
+  </g>
+  <path class="link" d="M533 206H600" />
+  <rect x="600" y="160" width="170" height="92" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+  <g id="i17" transform="translate(614 172)"><svg width="28" height="28" id="i17-e1e71e29-065a-46f7-ad4b-52af36a0bfcb" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="i17-ef84663a-a7b6-46a7-a275-1e419f5eae62" x1="9" y1="19.85" x2="9" y2="-1.02" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5e9624" /><stop offset="0.02" stop-color="#5f9724" /><stop offset="1" stop-color="#76bc2d" /></linearGradient></defs><path d="M.18,8.57,8.57.18a.6.6,0,0,1,.86,0l8.39,8.39a.6.6,0,0,1,0,.86l-8.4,8.4a.6.6,0,0,1-.84,0L.18,9.43A.6.6,0,0,1,.18,8.57Z" fill="url(#i17-ef84663a-a7b6-46a7-a275-1e419f5eae62)" /><path d="M11.2,4,9.08,1.89a.12.12,0,0,0-.16,0L6.8,4a.1.1,0,0,0,.08.18H8.12a.11.11,0,0,1,.11.11v2a.11.11,0,0,0,.11.11H9.66a.11.11,0,0,0,.11-.11v-2a.11.11,0,0,1,.11-.11h1.24A.1.1,0,0,0,11.2,4Z" fill="#b4ec36" /><path d="M4,6.61,1.9,8.74a.11.11,0,0,0,0,.15L4,11a.11.11,0,0,0,.19-.08V9.69a.11.11,0,0,1,.11-.11h2a.1.1,0,0,0,.1-.11V8.15A.1.1,0,0,0,6.33,8h-2a.1.1,0,0,1-.11-.1V6.69A.11.11,0,0,0,4,6.61Z" fill="#b4ec36" /><path d="M14.08,11l2.13-2.12a.11.11,0,0,0,0-.15L14.08,6.61a.11.11,0,0,0-.18.08V7.94a.1.1,0,0,1-.11.1h-2a.1.1,0,0,0-.1.11V9.47a.1.1,0,0,0,.1.11h2a.11.11,0,0,1,.11.11v1.24A.11.11,0,0,0,14.08,11Z" fill="#b4ec36" /><path d="M11.79,9a2.79,2.79,0,1,0-3.54,2.67v.95a1.71,1.71,0,1,0,1.57,0v-1A2.77,2.77,0,0,0,11.79,9Z" fill="#fff" /><circle id="i17-e99c3387-15c3-4f28-bd4b-cb209b430e06" cx="9.01" cy="8.99" r="1.62" fill="#5ea0ef" /></svg></g>
+  <text class="card-title" x="650" y="191">Listener</text>
+  <text class="small" x="614" y="222">ILB IP follows the</text>
+  <text class="small" x="614" y="240">primary replica</text>
+  <path class="link" d="M770 206H800" />
+  <rect x="800" y="160" width="170" height="92" rx="12" fill="#eef7ff" stroke="#91b9d5" />
+  <path d="M816 183h34m-7-7 7 7-7 7m7 4h-34m7-7-7 7 7 7" fill="none" stroke="#137cb4" stroke-width="2" />
+  <text class="card-title" x="862" y="191">VNet data</text>
+  <text class="card-title" x="816" y="222">gateway</text>
+  <text class="small" x="816" y="242">SQL login, port 1433</text>
+  <path class="link tunnel" d="M970 206H1000" />
+  <rect x="1000" y="160" width="250" height="92" rx="12" fill="#eaf8f4" stroke="#82bcae" />
+  <g id="r18-fabric-mirror-icon" transform="translate(1014 172)"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="currentColor" viewBox="0 0 48 48"><path fill="url(#r18-fabric-mirror-icon-i49f2a9-a)" d="M5 10a5 5 0 0 1 5-5h28a5 5 0 0 1 5 5v28a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-b)" fill-opacity=".2" d="M5 10a5 5 0 0 1 5-5h28a5 5 0 0 1 5 5v28a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-c)" fill-rule="evenodd" d="M38 6H10a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h28a4 4 0 0 0 4-4V10a4 4 0 0 0-4-4M10 5a5 5 0 0 0-5 5v28a5 5 0 0 0 5 5h28a5 5 0 0 0 5-5V10a5 5 0 0 0-5-5z" clip-rule="evenodd" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-d)" d="M32.367 15.155c.378.377.629.824.633 1.332v.013" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-e)" d="M33 16.513c-.005.59-.342 1.099-.826 1.509-.489.414-1.17.767-1.973 1.054C28.593 19.652 26.4 20 24 20s-4.593-.348-6.201-.924c-.803-.288-1.484-.64-1.973-1.054-.487-.413-.826-.926-.826-1.522l.003-.101v-.01c.04-.549.366-1.024.823-1.411.489-.414 1.17-.767 1.973-1.054C19.407 13.348 21.6 13 24 13s4.593.348 6.201.924c.803.287 1.484.64 1.973 1.054q.101.085.193.177" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-f)" d="M32.82 18.785q.09-.077.18-.161v12.48h-.002c-.024.623-.342 1.173-.813 1.631-.488.475-1.17.88-1.973 1.21-1.607.659-3.796 1.055-6.196 1.055s-4.597-.396-6.212-1.056c-.806-.329-1.492-.733-1.983-1.208-.47-.453-.79-.999-.819-1.616H15V18.624q.09.084.18.161c.614.52 1.416.922 2.282 1.232 1.742.625 4.054.983 6.538.983s4.796-.358 6.538-.983c.866-.31 1.668-.712 2.282-1.232" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-g)" d="M38 35.761a.85.85 0 0 0-1.403-.645l-4.654 3.989a.85.85 0 0 0-.086 1.205l4.654 5.318c.516.591 1.49.225 1.49-.56v-9.307Z" /><path fill="url(#r18-fabric-mirror-icon-i49f2a9-h)" d="M39 35.761a.85.85 0 0 1 1.403-.645l4.654 3.989a.85.85 0 0 1 .086 1.205l-4.654 5.318c-.516.591-1.49.225-1.49-.56z" /><path fill="#F5F5F5" fill-rule="evenodd" d="m35.946 34.356-4.653 3.99a1.85 1.85 0 0 0-.189 2.622l4.654 5.319c.783.894 2.046.781 2.742.054.696.727 1.96.84 2.742-.054l4.654-5.319a1.85 1.85 0 0 0-.188-2.623l-4.654-3.989c-.81-.694-1.92-.53-2.554.135-.634-.666-1.743-.83-2.554-.135m-4.003 4.749 4.654-3.99a.85.85 0 0 1 1.403.646v9.333c-.021.767-.978 1.118-1.49.534l-4.653-5.318a.85.85 0 0 1 .086-1.205m8.46-3.99a.85.85 0 0 0-1.403.646v9.333c.021.767.978 1.118 1.49.534l4.653-5.318a.85.85 0 0 0-.086-1.205z" clip-rule="evenodd" /><defs><linearGradient id="r18-fabric-mirror-icon-i49f2a9-a" x1="15.556" x2="20.362" y1="5" y2="43.455" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" /><stop offset="1" stop-color="#EBEBEB" /></linearGradient><linearGradient id="r18-fabric-mirror-icon-i49f2a9-c" x1="17.271" x2="22.387" y1="5" y2="43.373" gradientUnits="userSpaceOnUse"><stop stop-color="#BBB" /><stop offset="1" stop-color="#888" /></linearGradient><linearGradient id="r18-fabric-mirror-icon-i49f2a9-d" x1="15" x2="36.564" y1="13" y2="30.644" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="r18-fabric-mirror-icon-i49f2a9-e" x1="15" x2="36.564" y1="13" y2="30.644" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="r18-fabric-mirror-icon-i49f2a9-f" x1="15" x2="36.564" y1="13" y2="30.644" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="r18-fabric-mirror-icon-i49f2a9-g" x1="31.646" x2="42.398" y1="34.909" y2="48.294" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="r18-fabric-mirror-icon-i49f2a9-h" x1="31.647" x2="42.398" y1="34.909" y2="48.294" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><radialGradient id="r18-fabric-mirror-icon-i49f2a9-b" cx="0" cy="0" r="1" gradientTransform="rotate(56.31 -5.347 23.46)scale(36.1557 31.2886)" gradientUnits="userSpaceOnUse"><stop offset=".177" stop-color="#fff" /><stop offset="1" stop-color="#B8B8B8" /></radialGradient></defs></svg></g>
+  <text class="card-title" x="1056" y="191">Fabric mirrored</text>
+  <text class="card-title" x="1056" y="211">database</text>
+  <text class="small" x="1016" y="240">Reads change tables, writes Delta</text>
+  <rect x="600" y="272" width="650" height="128" rx="12" fill="#f6fbff" stroke="#91b9d5" />
+  <text class="card-title" x="616" y="300">Why the mirror survives a failover</text>
+  <text class="detail" x="616" y="326">The change tables and the CDC restart point are inside the database, so the new</text>
+  <text class="detail" x="616" y="348">primary resumes capture where the old one stopped. The connection names the</text>
+  <text class="detail" x="616" y="370">listener, so the gateway reconnects to whichever replica is primary.</text>
+</svg>

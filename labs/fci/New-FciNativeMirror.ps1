@@ -1,9 +1,11 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Prefix,
+    # Selects private\<Lab>-<Prefix>: fci for the failover cluster instance, ag for the availability group listener.
+    [ValidateSet('fci','ag')][string]$Lab = 'fci',
     [string]$DisplayName = 'FciNativeMirror',
     [string]$GatewayCidr = '10.77.0.64/28',
-    # Defaults to the FCI virtual IP (ILB frontend). Pass the VNN FQDN to test name resolution through the VNet DNS.
+    # Defaults to the FCI virtual IP or AG listener IP (ILB frontend). Pass the VNN or listener FQDN to test name resolution through the VNet DNS.
     [string]$Server,
     [switch]$AllowUnencryptedSql,
     [switch]$GatewayOnly,
@@ -11,18 +13,18 @@ param(
     [string[]]$Tables = @('dbo.Orders', 'dbo.LoadEvents')
 )
 
-# Native Fabric mirroring of a SQL Server 2022 FCI through a Fabric VNet data gateway.
+# Native Fabric mirroring of a SQL Server 2022 FCI or AG listener through a Fabric VNet data gateway.
 # Microsoft documents FCI as unsupported for native mirroring; this script exists to test that boundary.
 $ErrorActionPreference = 'Stop'
 function Invoke-AzCli {
     & az @args
     if ($LASTEXITCODE -ne 0) { throw "Azure CLI failed: $($args[0..2] -join ' ')." }
 }
-$private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\fci-$Prefix"
+$private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\$Lab-$Prefix"
 $config = Get-Content -Raw (Join-Path $private 'deployment.json') | ConvertFrom-Json
 $workspace = Get-Content -Raw (Join-Path $private 'workspace.json') | ConvertFrom-Json
 if (!$Server) { $Server = $config.sqlIp }
-$database = 'FciMirrorLab'
+$database = if ($config.database) { $config.database } else { 'FciMirrorLab' }
 $arm = @('-g', $config.resourceGroup, '--subscription', $config.subscription)
 $vnet = "$Prefix-vnet"
 $subnet = 'fabric-gateway'
@@ -66,7 +68,7 @@ if ($GatewayOnly) {
     Invoke-RestMethod "$base/gateways/$($gateway.id)" -Headers $headers | Select-Object displayName, type, numberOfMemberGateways
     return
 }
-# Created by the Initialize phase (Invoke-FciGuest.ps1).
+# Created by the Initialize phase (Invoke-FciGuest.ps1) or the Prepare phase (Invoke-AgGuest.ps1).
 $login = Import-Clixml (Join-Path $private 'mirror-login.clixml')
 
 $credentials = @{
@@ -92,7 +94,7 @@ if (Test-Path $connectionFile) {
     $request = @{
         connectivityType = 'VirtualNetworkGateway'
         gatewayId = $gateway.id
-        displayName = "$Prefix FCI source ($Server)"
+        displayName = "$Prefix $($Lab.ToUpperInvariant()) source ($Server)"
         privacyLevel = 'Organizational'
         connectionDetails = @{
             type = 'SQL'

@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Prefix,
     [Parameter(Mandatory)][string]$Label,
+    [ValidateSet('fci','ag')][string]$Lab = 'fci',
     [ValidateRange(30,3600)][int]$DurationSeconds = 600,
     [ValidateRange(1,30)][int]$PollSeconds = 2,
     [ValidateRange(5,120)][int]$StatusSeconds = 10,
@@ -14,7 +15,7 @@ param(
 # Runs on the workstation: the FCI VNet has no internet egress, so Fabric is observed from outside.
 # Latency = first time an event row is visible through the SQL analytics endpoint minus its source commit time.
 $ErrorActionPreference = 'Stop'
-$private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\fci-$Prefix"
+$private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\$Lab-$Prefix"
 $config = Get-Content -Raw (Join-Path $private 'deployment.json') | ConvertFrom-Json
 $mirror = Get-Content -Raw (Join-Path $private 'native-mirror.json') | ConvertFrom-Json
 $results = Join-Path $private 'results'
@@ -48,11 +49,11 @@ $last = $AfterEventId
 $target = $null
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $nextStatus = 0
-$nextToken = 900
+$nextToken = 300
 while ($clock.Elapsed.TotalSeconds -lt $DurationSeconds) {
     if ($clock.Elapsed.TotalSeconds -ge $nextToken) {
         # The CLI hands out cached tokens that can expire mid-run; refresh both well before that.
-        $nextToken = $clock.Elapsed.TotalSeconds + 900
+        $nextToken = $clock.Elapsed.TotalSeconds + 300
         $fabricHeaders = @{ Authorization = "Bearer $(Get-Token 'https://api.fabric.microsoft.com')" }
         $sqlToken = Get-Token 'https://database.windows.net/'
         if ($target) { $target.Dispose(); $target = $null }

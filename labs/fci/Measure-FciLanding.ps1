@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Prefix,
     [Parameter(Mandatory)][string]$Label,
+    [ValidateSet('fci','ag')][string]$Lab = 'fci',
     # dbo.LoadEvents rows already mirrored before this run (processedRows is cumulative since the mirror started).
     [Parameter(Mandatory)][long]$BaseRows
 )
@@ -10,7 +11,7 @@ param(
 # LoadEvents is append-only, so the n-th event of a run lands in the first batch whose cumulative
 # processedRows reaches BaseRows + n; that batch's lastSyncDateTime is the event's landing time.
 $ErrorActionPreference = 'Stop'
-$results = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\fci-$Prefix\results"
+$results = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\$Lab-$Prefix\results"
 $events = @(Import-Csv (Join-Path $results "$Label-events.csv"))
 $culture = [Globalization.CultureInfo]::InvariantCulture
 $utc = [Globalization.DateTimeStyles]'AdjustToUniversal, AssumeUniversal'

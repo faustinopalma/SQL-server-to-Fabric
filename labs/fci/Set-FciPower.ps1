@@ -2,11 +2,13 @@
 param(
     [Parameter(Mandatory)][string]$Prefix,
     [Parameter(Mandatory)][ValidateSet('Start','Stop')][string]$Action,
+    # fci powers the FCI nodes, ag the availability group replicas; both include the shared domain controller.
+    [ValidateSet('fci','ag')][string]$Lab = 'fci',
     [switch]$CapacityOnly
 )
 
 $ErrorActionPreference = 'Stop'
-$private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\fci-$Prefix"
+$private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\$Lab-$Prefix"
 $config = Get-Content -Raw (Join-Path $private 'deployment.json') | ConvertFrom-Json
 if ($CapacityOnly) {
     $capacity = Get-Content -Raw (Join-Path (Split-Path $private) 'capacity.json') | ConvertFrom-Json
