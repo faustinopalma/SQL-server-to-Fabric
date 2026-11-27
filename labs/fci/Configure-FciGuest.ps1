@@ -1,4 +1,4 @@
-param($Phase, $Config, $Admin, $AdminPassword, $Service, $ServicePassword, $AnalyticsToken)
+param($Phase, $Config, $Admin, $AdminPassword, $Service, $ServicePassword, $PhaseSecret)
 
 $ErrorActionPreference = 'Stop'
 $netbios = $Config.domain.Split('.')[0].ToUpperInvariant()
@@ -31,7 +31,7 @@ switch ($Phase) {
         $null = Install-WindowsFeature Failover-Clustering -IncludeManagementTools
         if (!(Get-NetFirewallRule -Name FciLabSql -ErrorAction SilentlyContinue)) {
             $null = New-NetFirewallRule -Name FciLabSql -DisplayName 'FCI lab SQL' -Direction Inbound `
-                -Protocol TCP -LocalPort 1433 -RemoteAddress '10.77.0.0/26' -Action Allow
+                -Protocol TCP -LocalPort 1433 -RemoteAddress @('10.77.0.0/26', '10.77.0.64/28') -Action Allow
             $null = New-NetFirewallRule -Name FciLabProbe -DisplayName 'FCI lab load balancer probe' -Direction Inbound `
                 -Protocol TCP -LocalPort 59999 -RemoteAddress '168.63.129.16' -Action Allow
         }
@@ -78,36 +78,42 @@ switch ($Phase) {
         }
     }
     ShareMedia {
-        if (!(Test-Path $mediaDir) -or @(Get-ChildItem $mediaDir -Filter '*.iso').Count -ne 1) {
-            throw 'Stage one official SQL Server 2022 Developer ISO before sharing it.'
-        }
+        # Runs on the temporary Marketplace SQL Server 2022 Developer VM, which ships the setup folder.
+        $source = 'C:\SQLServerFull'
+        if ((Get-AuthenticodeSignature "$source\setup.exe").Status -ne 'Valid') { throw 'Marketplace SQL setup media is missing or unsigned.' }
         if (!(Get-SmbShare -Name FciSqlMedia -ErrorAction SilentlyContinue)) {
-            $null = New-SmbShare -Name FciSqlMedia -Path $mediaDir -ReadAccess $adminAccount
+            $null = New-SmbShare -Name FciSqlMedia -Path $source -ReadAccess "$env:COMPUTERNAME\$Admin"
+        }
+        if (!(Get-NetFirewallRule -Name FciLabMedia -ErrorAction SilentlyContinue)) {
+            $null = New-NetFirewallRule -Name FciLabMedia -DisplayName 'FCI lab SQL media share' -Direction Inbound `
+                -Protocol TCP -LocalPort 445 -RemoteAddress '10.77.0.0/26' -Action Allow
         }
     }
     CopyMedia {
-        [void](New-Item $mediaDir -ItemType Directory -Force)
-        $staged = @(Get-ChildItem "\\$($Config.dc)\FciSqlMedia" -Filter '*.iso')
-        if ($staged.Count -ne 1) { throw 'Expected one SQL Server ISO in the DC media share.' }
-        $destination = Join-Path $mediaDir $staged[0].Name
-        Copy-Item $staged[0].FullName $destination -Force
-        if ((Get-FileHash $destination).Hash -ne (Get-FileHash $staged[0].FullName).Hash) {
-            throw 'The downloaded SQL Server ISO differs from the staged copy.'
-        }
+        $share = "\\$($Config.mediaIp)\FciSqlMedia"
+        $null = net use $share /user:"$($Config.mediaHost)\$Admin" $AdminPassword
+        try {
+            $null = robocopy $share $mediaDir /MIR /R:2 /W:5 /NP /NFL /NDL
+            if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE." }
+            $expected = Get-ChildItem $share -Recurse -File | Measure-Object Length -Sum
+            $copied = Get-ChildItem $mediaDir -Recurse -File | Measure-Object Length -Sum
+            if ($expected.Count -ne $copied.Count -or $expected.Sum -ne $copied.Sum) { throw 'Copied SQL media differs from the share.' }
+        } finally { $null = net use $share /delete /y }
+        if ((Get-AuthenticodeSignature "$mediaDir\setup.exe").Status -ne 'Valid') { throw 'Copied SQL setup signature is invalid.' }
+        "$($copied.Count) files, $([math]::Round($copied.Sum / 1MB)) MB"
     }
     { $_ -in 'Install','AddNode' } {
         $localSql = Get-Service MSSQLSERVER -ErrorAction SilentlyContinue
         if ($localSql) { throw 'SQL Server is already installed on this node; verify setup state before retrying.' }
-        if (!(Test-Path $mediaDir)) { throw 'Stage one SQL Server 2022 Developer ISO before running Setup.' }
-        $iso = @(Get-ChildItem $mediaDir -Filter '*.iso')
-        if ($iso.Count -ne 1) { throw 'Stage one SQL Server 2022 Developer ISO before running Setup.' }
-        $mount = Mount-DiskImage -ImagePath $iso[0].FullName -PassThru
-        try {
-            $drive = ($mount | Get-Volume).DriveLetter
-            $setup = "${drive}:\setup.exe"
-            if ((Get-AuthenticodeSignature $setup).Status -ne 'Valid') { throw 'SQL Server setup signature is invalid.' }
+        $setup = Join-Path $mediaDir 'setup.exe'
+        if (!(Test-Path $setup)) { throw 'Run CopyMedia before running Setup.' }
+        if ((Get-AuthenticodeSignature $setup).Status -ne 'Valid') { throw 'SQL Server setup signature is invalid.' }
+        & {
             $args = @('/Q','/IACCEPTSQLSERVERLICENSETERMS','/UpdateEnabled=False','/INSTANCENAME=MSSQLSERVER')
             if ($Phase -eq 'Install') {
+                # SQL Setup rule Cluster_VerifyForErrors requires a recent WSFC validation report.
+                $validation = Test-Cluster -Node $Config.nodes -WarningAction SilentlyContinue
+                "Cluster validation report: $($validation.FullName)"
                 Set-ClusterQuorum -FileShareWitness "\\$($Config.dc)\FciWitness"
                 $disk = @(Get-ClusterResource | Where-Object ResourceType -eq 'Physical Disk')
                 if ($disk.Count -ne 1) { throw 'Expected one clustered data disk.' }
@@ -119,6 +125,8 @@ switch ($Phase) {
                     "/FAILOVERCLUSTERDISKS=`"$($disk[0].Name)`"",
                     "/FAILOVERCLUSTERIPADDRESSES=`"IPv4;$($Config.sqlIp);$($network[0].Name);255.255.255.192`"",
                     '/INSTALLSQLDATADIR=S:\SqlData', "/SQLSYSADMINACCOUNTS=$adminAccount",
+                    # Mixed mode: the Fabric VNet data gateway authenticates with a SQL login. sa is disabled in source.sql.
+                    '/SECURITYMODE=SQL', "/SAPWD=$ServicePassword",
                     "/SQLSVCACCOUNT=$serviceAccount", "/AGTSVCACCOUNT=$serviceAccount")
             } else {
                 $args += '/ACTION=AddNode'
@@ -127,7 +135,7 @@ switch ($Phase) {
             $process = Start-Process $setup -ArgumentList $args -Wait -PassThru
             if ($process.ExitCode -notin 0,3010) { throw "SQL Server Setup exited with $($process.ExitCode); see Setup Bootstrap logs." }
             if ($process.ExitCode -eq 3010) { 'Reboot required.' }
-        } finally { Dismount-DiskImage -ImagePath $iso[0].FullName }
+        }
     }
     Endpoint {
         $group = Get-ClusterGroup -Name $role
@@ -155,12 +163,168 @@ switch ($Phase) {
                     [void]$cmd.ExecuteNonQuery()
                 } finally { $cmd.Dispose() }
             }
+            # SQL login used by the Fabric VNet data gateway connection (CONNECT, SELECT and the CDC gating role).
+            $cmd = $sql.CreateCommand()
+            try {
+                $cmd.CommandText = @'
+USE FciMirrorLab;
+DECLARE @Quoted nvarchar(258) = QUOTENAME(@Password, '''');
+DECLARE @Name nvarchar(258) = QUOTENAME(@LoginName);
+DECLARE @Sql nvarchar(max);
+IF @Quoted IS NULL OR @Name IS NULL THROW 51003, 'Invalid mirror login name or password.', 1;
+SET @Sql = CASE WHEN SUSER_ID(@LoginName) IS NULL
+    THEN N'CREATE LOGIN ' + @Name + N' WITH PASSWORD = ' + @Quoted + N', CHECK_POLICY = ON'
+    ELSE N'ALTER LOGIN ' + @Name + N' WITH PASSWORD = ' + @Quoted END;
+EXEC (@Sql);
+IF USER_ID(@LoginName) IS NULL
+BEGIN
+    SET @Sql = N'CREATE USER ' + @Name + N' FOR LOGIN ' + @Name;
+    EXEC (@Sql);
+END;
+SET @Sql = N'GRANT CONNECT, SELECT TO ' + @Name;
+EXEC (@Sql);
+IF IS_ROLEMEMBER(N'OrdersCdcReaders', @LoginName) <> 1
+BEGIN
+    SET @Sql = N'ALTER ROLE OrdersCdcReaders ADD MEMBER ' + @Name;
+    EXEC (@Sql);
+END;
+'@
+                [void]$cmd.Parameters.AddWithValue('@Password', $PhaseSecret)
+                [void]$cmd.Parameters.AddWithValue('@LoginName', $Config.mirrorLogin)
+                [void]$cmd.ExecuteNonQuery()
+            } finally { $cmd.Dispose() }
+        } finally { $sql.Dispose() }
+    }
+    Workload {
+        # Paced synthetic I/U/D cycles through the virtual name. Each operation keeps its GUID across
+        # retries, so ApplyOrderChange stays idempotent when a commit is acknowledged during a failover.
+        $src = [System.Data.SqlClient.SqlConnectionStringBuilder]::new(
+            'Initial Catalog=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True;Connect Timeout=4;Pooling=False')
+        # Windows PowerShell adapts the builder as a dictionary, so use the keyword indexer.
+        $src['Data Source'] = "tcp:$($Config.sqlName).$($Config.domain),1433"
+        $transient = -2,20,53,64,121,233,258,1205,4060,10053,10054,10060,11001,40613
+        $connection = $null
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $interval = 1000.0 / $Config.workloadRate
+        $ops = 0; $retries = 0; $maxOutageMs = 0; $outageStartUtc = $null; $nodes = @{}; $transitions = @()
+        $lastNode = $null; $cycle = 0
+        while ($clock.Elapsed.TotalSeconds -lt $Config.workloadSeconds) {
+            $a = $Config.firstOrderId + 2 * $cycle; $b = $a + 1; $cycle++
+            foreach ($step in @(@('I', $a, 10), @('U', $a, 11.25), @('I', $b, 12), @('D', $a, 0))) {
+                $operationId = [guid]::NewGuid()
+                $outage = $null
+                while ($true) {
+                    try {
+                        if (!$connection -or $connection.State -ne 'Open') {
+                            if ($connection) { $connection.Dispose() }
+                            $connection = [System.Data.SqlClient.SqlConnection]::new($src.ConnectionString)
+                            $connection.Open()
+                        }
+                        $cmd = $connection.CreateCommand()
+                        $cmd.CommandText = 'EXEC dbo.ApplyOrderChange @OperationId,@OrderId,@Operation,@Amount'
+                        $cmd.CommandTimeout = 10
+                        [void]$cmd.Parameters.AddWithValue('@OperationId', $operationId)
+                        [void]$cmd.Parameters.AddWithValue('@OrderId', [int]$step[1])
+                        [void]$cmd.Parameters.AddWithValue('@Operation', [string]$step[0])
+                        [void]$cmd.Parameters.AddWithValue('@Amount', [decimal]$step[2])
+                        $node = [string]$cmd.ExecuteScalar()
+                        $cmd.Dispose()
+                        break
+                    } catch {
+                        $cause = $_.Exception.GetBaseException()
+                        if ($cause -isnot [System.Data.SqlClient.SqlException] -and $cause -isnot [ComponentModel.Win32Exception] -and
+                            $cause -isnot [InvalidOperationException]) { throw }
+                        if ($cause -is [System.Data.SqlClient.SqlException] -and $cause.Number -notin $transient) { throw }
+                        if (!$outage) { $outage = [Diagnostics.Stopwatch]::StartNew(); $outageStart = [DateTime]::UtcNow }
+                        if ($outage.Elapsed.TotalSeconds -gt 600) { throw "Source unavailable for 600 s: $($cause.Message)" }
+                        $retries++
+                        if ($connection) { $connection.Dispose(); $connection = $null }
+                        Start-Sleep -Milliseconds 500
+                    }
+                }
+                if ($outage -and $outage.ElapsedMilliseconds -gt $maxOutageMs) {
+                    $maxOutageMs = $outage.ElapsedMilliseconds; $outageStartUtc = $outageStart.ToString('o')
+                }
+                $ops++
+                $nodes[$node] = 1 + [int]$nodes[$node]
+                if ($node -ne $lastNode) { $transitions += "$([DateTime]::UtcNow.ToString('o')) $node"; $lastNode = $node }
+                $sleep = [int]($ops * $interval - $clock.ElapsedMilliseconds)
+                if ($sleep -gt 0) { Start-Sleep -Milliseconds $sleep }
+            }
+        }
+        if ($connection) { $connection.Dispose() }
+        [pscustomobject]@{
+            operations = $ops; cycles = $cycle; lastOrderId = $Config.firstOrderId + 2 * $cycle - 1
+            seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1); retries = $retries
+            maxClientOutageMs = $maxOutageMs; maxOutageStartUtc = $outageStartUtc
+            nodes = ($nodes.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ','
+            ownerChanges = $transitions -join ' | '
+        } | ConvertTo-Json -Compress
+    }
+    Status {
+        $server = "$($Config.sqlName).$($Config.domain)"
+        $sql = [System.Data.SqlClient.SqlConnection]::new(
+            "Server=tcp:${server},1433;Database=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+        try {
+            $sql.Open()
+            $cmd = $sql.CreateCommand()
+            $cmd.CommandText = @'
+SELECT CONVERT(sysname, SERVERPROPERTY('ServerName')) AS ServerName,
+       CONVERT(sysname, SERVERPROPERTY('ComputerNamePhysicalNetBIOS')) AS PhysicalNode,
+       CONVERT(int, SERVERPROPERTY('IsClustered')) AS IsClustered,
+       CONVERT(int, SERVERPROPERTY('IsIntegratedSecurityOnly')) AS WindowsAuthOnly,
+       CONVERT(sysname, SERVERPROPERTY('ProductVersion')) AS Version,
+       (SELECT pollinginterval FROM msdb.dbo.cdc_jobs WHERE database_id = DB_ID() AND job_type = N'capture') AS CdcPollingSeconds,
+       (SELECT COUNT(*) FROM sys.dm_cdc_log_scan_sessions WHERE start_time > DATEADD(minute, -2, GETDATE())) AS RecentCdcScans,
+       (SELECT COUNT(*) FROM dbo.Orders) AS Orders,
+       (SELECT SUM(CONVERT(bigint, OrderId)) FROM dbo.Orders) AS OrderIdSum,
+       (SELECT SUM(Amount) FROM dbo.Orders) AS AmountSum,
+       (SELECT COUNT(*) FROM dbo.LoadEvents) AS LoadEvents,
+       (SELECT MAX(EventId) FROM dbo.LoadEvents) AS MaxEventId,
+       (SELECT is_disabled FROM sys.server_principals WHERE sid = 0x01) AS SaDisabled,
+       (SELECT COUNT(*) FROM sys.server_principals WHERE name = N'fabric_fci_reader') AS MirrorLogin;
+'@
+            $reader = $cmd.ExecuteReader()
+            $table = [Data.DataTable]::new(); $table.Load($reader)
+            $table | Format-List | Out-String
+        } finally { $sql.Dispose() }
+    }
+    Firewall {
+        Set-NetFirewallRule -Name FciLabSql -RemoteAddress @('10.77.0.0/26', '10.77.0.64/28')
+        (Get-NetFirewallRule -Name FciLabSql | Get-NetFirewallAddressFilter).RemoteAddress -join ','
+    }
+    Diagnose {
+        # Read-only evidence for failover investigations: instance start, database files, data by node, recovery log.
+        if (Get-Command Get-ClusterGroup -ErrorAction SilentlyContinue) {
+            Get-ClusterGroup | Format-Table Name, OwnerNode, State -AutoSize | Out-String -Width 200
+        }
+        $server = "$($Config.sqlName).$($Config.domain)"
+        $sql = [System.Data.SqlClient.SqlConnection]::new(
+            "Server=tcp:${server},1433;Database=master;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+        try {
+            $sql.Open()
+            foreach ($query in @(
+                "SELECT CONVERT(sysname, SERVERPROPERTY('ComputerNamePhysicalNetBIOS')) AS PhysicalNode, sqlserver_start_time, SYSUTCDATETIME() AS NowUtc FROM sys.dm_os_sys_info",
+                "SELECT name, create_date, state_desc, recovery_model_desc AS rm, is_cdc_enabled AS cdc FROM sys.databases WHERE database_id > 4",
+                "SELECT PhysicalNode, COUNT(*) AS Events, MIN(EventId) AS MinId, MAX(EventId) AS MaxId, MIN(CommittedAtUtc) AS FirstUtc, MAX(CommittedAtUtc) AS LastUtc FROM FciMirrorLab.dbo.LoadEvents GROUP BY PhysicalNode",
+                "SELECT TOP (5) restore_date, destination_database_name, restore_type FROM msdb.dbo.restorehistory ORDER BY restore_date DESC")) {
+                $cmd = $sql.CreateCommand(); $cmd.CommandText = $query
+                $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
+                $table | Format-Table -AutoSize | Out-String -Width 250
+            }
+            # Run Command keeps only the last ~4 KB of output: show the current log's key lines only.
+            $cmd = $sql.CreateCommand()
+            $cmd.CommandText = 'EXEC master.dbo.xp_readerrorlog 0, 1'
+            $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
+            '--- ERRORLOG 0'
+            $table | Where-Object { $_.Text -match 'rolled|NETBIOS|Recovery completed for database' } |
+                Select-Object -Last 12 | ForEach-Object { "$($_.LogDate.ToString('s')) $($_.Text.Substring(0, [math]::Min(140, $_.Text.Length)))" }
         } finally { $sql.Dispose() }
     }
     Exercise {
         & ([scriptblock]::Create($Config.exercise)) -Source "$($Config.sqlName).$($Config.domain)" `
             -FabricEndpoint $Config.analyticsEndpoint -MirrorName $Config.mirrorName -FirstOrderId $Config.firstOrderId `
-            -Cycles 2 -FabricToken (ConvertTo-SecureString $AnalyticsToken -AsPlainText -Force)
+            -Cycles 2 -FabricToken (ConvertTo-SecureString $PhaseSecret -AsPlainText -Force)
     }
     Move {
         $before = (Get-ClusterGroup -Name $role).OwnerNode.Name

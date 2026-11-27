@@ -30,10 +30,10 @@ function Invoke-OrderQuery($Connection, [string]$Sql, [hashtable]$Parameters = @
 
 $src = [System.Data.SqlClient.SqlConnectionStringBuilder]::new(
     'Initial Catalog=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True;Connect Timeout=4;Pooling=False')
-$src.DataSource = "tcp:${Source},1433"
+$src['Data Source'] = "tcp:${Source},1433"
 $dst = [System.Data.SqlClient.SqlConnectionStringBuilder]::new('Encrypt=True;Connect Timeout=5')
-$dst.DataSource = "tcp:${FabricEndpoint},1433"
-$dst.InitialCatalog = $MirrorName
+$dst['Data Source'] = "tcp:${FabricEndpoint},1433"
+$dst['Initial Catalog'] = $MirrorName
 $target = [System.Data.SqlClient.SqlConnection]::new($dst.ConnectionString)
 $target.AccessToken = [pscredential]::new('token', $FabricToken).GetNetworkCredential().Password
 try {

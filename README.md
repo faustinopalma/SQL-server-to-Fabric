@@ -4,6 +4,8 @@ Measure how quickly a committed SQL Server transaction becomes visible to an ana
 
 See [lab validation](RESULTS.md) for measured results.
 
+The [FCI lab](labs/fci/README.md) extends the test to a two-node SQL Server 2022 failover cluster instance, including planned and unplanned failovers; see its [results](labs/fci/native-mirror-results.md) and the [topology comparison](docs/mirroring-topologies.md).
+
 ## Architecture
 
 ![Architecture: private SQL Server to Fabric Mirroring](docs/architecture.svg)

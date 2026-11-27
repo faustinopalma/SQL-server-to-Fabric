@@ -2,7 +2,7 @@
 
 Public documentation reviewed on 27 November 2026. **Striim, Qlik Replicate, and CData Sync have documented SQL Server CDC and Fabric Open Mirroring capabilities.** None of the reviewed sources explicitly confirms automatic recovery for the exact path under evaluation: a two-node SQL Server 2022 Enterprise Failover Cluster Instance (FCI), accessed through its virtual SQL name, to the same Fabric mirrored database. Obtain written vendor confirmation and run the failover test before selecting a product.
 
-Microsoft [excludes FCI from native SQL Server Mirroring](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server-limitations). With Open Mirroring, the partner product connects to SQL Server and writes changes to the OneLake landing zone. Fabric applies those files. SQL reconnection and checkpoint recovery therefore depend on the partner product.
+Microsoft [excludes FCI from native SQL Server Mirroring](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server-limitations). With Open Mirroring, the partner product connects to SQL Server and writes changes to the OneLake landing zone. Fabric applies those files. SQL reconnection and checkpoint recovery therefore depend on the partner product. The lab also tested native mirroring against the FCI outside the support statement; see the [native mirroring results](native-mirror-results.md) before comparing costs and risks.
 
 | Candidate | Verified in public documentation | What to qualify |
 |---|---|---|
