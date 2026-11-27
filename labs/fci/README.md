@@ -1,6 +1,10 @@
 # SQL Server FCI to Fabric Open Mirroring
 
-This lab tests whether a mirrored table catches up after SQL Server moves to the other node of a Failover Cluster Instance (FCI). The [topology comparison](../../docs/mirroring-topologies.md) covers the standalone baseline, the availability group, and this FCI variant.
+This lab covers a two-node SQL Server 2022 Failover Cluster Instance (FCI) in a single site. It tests whether the same Fabric Open Mirroring item catches up after the SQL instance moves to the other node. The [topology comparison](../../docs/mirroring-topologies.md) is background reading. Availability Group deployments and cross-site disaster recovery are outside the scope of this lab.
+
+The reference workload is a multi-terabyte SQL Server 2022 Enterprise database serving a Windows business application and downstream BI. The lab uses SQL Server 2022 Developer and a small synthetic workload to exercise the FCI, CDC publisher, and analytical queries. It does not estimate full-load duration, storage throughput, or recovery times for the reference workload.
+
+See [partner compatibility](partner-compatibility.md) for commercial CDC publishers and the acceptance gate for SQL Server 2022 FCI. See [publisher requirements](publisher-requirements.md) for the functions and performance targets of the enterprise publisher.
 
 ## Architecture
 

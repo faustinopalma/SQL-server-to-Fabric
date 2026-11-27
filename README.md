@@ -8,7 +8,7 @@ See [lab validation](RESULTS.md) for measured results.
 
 ![Architecture: private SQL Server to Fabric Mirroring](docs/architecture.svg)
 
-The VM simulates an on-premises SQL Server. The gateway runs in a dedicated delegated subnet in the same VNet, and the VM has no public IP. For a physical installation, place an [on-premises data gateway](https://learn.microsoft.com/en-us/data-integration/gateway/service-gateway-install) on the source network, or use a VNet gateway with private routing to that network.
+The VM simulates an on-premises SQL Server. The gateway runs in a dedicated delegated subnet in the same VNet, and the VM has no public IP. The gateway uses the lab VNet to reach SQL Server. The dashed arrow shows the separate [Microsoft-managed tunnel](https://learn.microsoft.com/en-us/data-integration/vnet/data-gateway-architecture) that carries replicated data to Fabric over the Azure backbone, without transit through the customer network or public internet. For a physical installation, place an [on-premises data gateway](https://learn.microsoft.com/en-us/data-integration/gateway/service-gateway-install) on the source network, or use a VNet gateway with private routing to that network.
 
 | Option | Role in this lab |
 |---|---|
@@ -16,7 +16,7 @@ The VM simulates an on-premises SQL Server. The gateway runs in a dedicated dele
 | [SQL Server CDC with Eventstream](https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/add-source-sql-server-change-data-capture) | Consider when consumers need change events in Eventhouse. Reconstructing current table state adds work; measure this option separately if it fits the analytical requirement. |
 | [Open Mirroring](https://learn.microsoft.com/en-us/fabric/mirroring/open-mirroring) | Useful for sources without a suitable native connector; the publisher must package and deliver the changes. |
 
-Microsoft Learn currently lists SQL Server 2025 native mirroring for on-premises Windows instances and excludes SQL Server 2025 on Azure VMs. SQL Server 2022 Developer fits this non-production experiment.
+[Microsoft Learn](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server) lists support for native Fabric mirroring from SQL Server 2025 on Windows on-premises and excludes SQL Server 2025 running on an Azure VM from that mirroring support. SQL Server 2025 can still run on an Azure VM; the restriction applies to Fabric mirroring. This lab uses SQL Server 2022 because its CDC-based mirroring path supports Azure VMs. The Developer edition is licensed for development and testing.
 
 ## Deploy and test
 
