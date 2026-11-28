@@ -1,12 +1,49 @@
 # SQL Server to Fabric Mirroring Lab
 
-Measure how quickly a committed SQL Server transaction becomes visible to an analytical query in Microsoft Fabric. The lab uses synthetic orders, native CDC-based mirroring, and a private network path.
+These labs replicate SQL Server 2022 into Microsoft Fabric with native SQL Server mirroring, through a Fabric VNet data gateway and a private network path, and measure how quickly committed transactions become available for analytics. The focus is a two-node SQL Server failover cluster instance (FCI), a configuration that the [Fabric mirroring limitations](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server-limitations) list as unsupported.
 
-See [lab validation](RESULTS.md) for measured results.
+## Key result: mirroring worked on the FCI throughout every test
 
-The [FCI lab](labs/fci/README.md) extends the test to a two-node SQL Server 2022 failover cluster instance, including planned and unplanned failovers; see its [results](labs/fci/native-mirror-results.md). The [AG lab](labs/ag/README.md) repeats the same tests on a two-replica Always On availability group; see its [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md) and the [topology comparison](docs/mirroring-topologies.md). The [stress tests](labs/stress/README.md) push both topologies with a heavy write load, repeated failovers and node loss on the smallest instances; see the [stress results](labs/stress/stress-results.md).
+In every FCI test, under light and heavy load, through planned role moves, abrupt node losses and resource exhaustion, the Fabric mirror stayed `Running`, was never reseeded, and the run ended with exact parity between SQL Server and Fabric (row counts, ID sums and amount sums).
 
-## Architecture
+| FCI test | Load | Client write outage | Results |
+|---|---|---|---|
+| Baseline | 10 operations/s | – | [native mirroring](labs/fci/native-mirror-results.md) |
+| Planned role move | 10 operations/s | 14 s | [native mirroring](labs/fci/native-mirror-results.md) |
+| Owner VM powered off without guest shutdown | 10 operations/s | 25 s | [native mirroring](labs/fci/native-mirror-results.md) |
+| Sustained load, three 15-minute runs | 181–213 transactions/s, up to 9,000 row changes/s | – | [stress](labs/stress/stress-results.md#sustained-load) |
+| Planned role move under load | 143 transactions/s | 54 s | [stress](labs/stress/stress-results.md#planned-failover) |
+| Each node lost once, 30 minutes of load | 147 transactions/s | 64 s | [stress](labs/stress/stress-results.md#primary-vm-lost) |
+| Three role moves 3 minutes apart | 177 transactions/s | 28 s | [stress](labs/stress/stress-results.md#repeated-failovers) |
+| Shared disk saturated by CDC change-table reads | Throughput fell to 1–12 transactions/s | – | [stress](labs/stress/stress-results.md#first-fci-attempt-the-shared-disk-saturated-before-any-fault) |
+| Cleanup of 60 million CDC change rows while mirroring | – | – | [stress](labs/stress/stress-results.md#cleaning-the-change-tables) |
+| Gateway scaled to three members, capacity throttled, then paused and resumed | 157 transactions/s | – | [stress](labs/stress/stress-results.md#gateway-scaling) |
+
+After a role move or a node loss, SQL Server Agent restarted CDC capture on the new owner, and Fabric reconnected to the same instance address and resumed from its CDC position. The stress runs used the smallest practical sizes: `Standard_D2s_v5` nodes, a P15 shared disk and an F2 capacity.
+
+What a production design on an FCI has to plan for:
+
+- **Support.** The configuration remains outside Microsoft's support statement; a production decision needs a written position from Microsoft.
+- **Shared-disk I/O.** Fabric reads the CDC change tables by key. With the default three-day CDC retention those tables grew to 60 million rows, and the uncached shared disk saturated. Keep CDC retention short and size the shared disk for these reads plus the log writes.
+- **Gateway capacity.** Each VNet data gateway member consumes 4 CU; size the Fabric capacity for the gateway plus the analytical queries.
+- **Connection encryption.** With the instance's self-signed certificate, encrypted connections failed and the lab mirrored over an unencrypted private link. Install a certificate from a trusted CA on both nodes and use encryption.
+
+## Labs
+
+| Lab | Topology | Purpose | Documentation |
+|---|---|---|---|
+| Standalone | One SQL Server 2022 VM | Base network path and latency of single transactions; deployment steps below | [Lab validation](RESULTS.md) |
+| **FCI** | Two-node FCI on an Azure shared disk, domain controller with file share witness | Native mirroring through planned and unplanned failovers; Open Mirroring alternatives with a CDC publisher | [FCI lab](labs/fci/README.md), [native mirroring results](labs/fci/native-mirror-results.md), [partner compatibility](labs/fci/partner-compatibility.md), [publisher requirements](labs/fci/publisher-requirements.md) |
+| AG | Two-replica synchronous Always On availability group with listener | The same tests on the supported high-availability topology, for comparison | [AG lab](labs/ag/README.md), [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md) |
+| Stress | FCI and AG on the smallest instances | Heavy write load, repeated failovers, node loss and gateway scaling on both topologies | [Stress tests](labs/stress/README.md), [stress results](labs/stress/stress-results.md) |
+
+The [topology comparison](docs/mirroring-topologies.md) summarizes the three topologies side by side.
+
+## Standalone lab
+
+The standalone lab deploys one SQL Server VM, the F2 capacity and a VNet data gateway, and sets the latency baseline for the other labs.
+
+### Architecture
 
 ![Architecture: private SQL Server to Fabric Mirroring](docs/architecture.svg)
 
@@ -20,7 +57,7 @@ The VM simulates an on-premises SQL Server. The gateway runs in a dedicated dele
 
 [Microsoft Learn](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server) lists support for native Fabric mirroring from SQL Server 2025 on Windows on-premises and excludes SQL Server 2025 running on an Azure VM from that mirroring support. SQL Server 2025 can still run on an Azure VM; the restriction applies to Fabric mirroring. This lab uses SQL Server 2022 because its CDC-based mirroring path supports Azure VMs. The Developer edition is licensed for development and testing.
 
-## Deploy and test
+### Deploy and test
 
 Run the orchestration in PowerShell 7 on Windows with Azure CLI signed in to the intended subscription and Fabric tenant. Use a user with Azure permissions to deploy compute, network and Fabric resources, capacity administration rights, and permission to create Fabric items and a [VNet data gateway](https://learn.microsoft.com/en-us/data-integration/vnet/create-data-gateways). In the Fabric portal, verify the user can open Fabric before deploying. Register Azure resource providers `Microsoft.Compute`, `Microsoft.Network`, `Microsoft.Fabric`, and `Microsoft.PowerPlatform` in **Azure portal > Subscriptions > the lab subscription > Resource providers**.
 
@@ -49,7 +86,7 @@ In the Fabric workspace, open **MirroredOrders > Monitor replication**. Verify t
 
 If reusing an earlier lab with CDC net changes disabled, stop replication from **MirroredOrders > Monitor replication**. On the local orchestration machine, run `.\scripts\Invoke-LabTest.ps1 -RepairNetChanges -GatewayCidr '10.0.1.0/28'`, then restart mirroring with the configured SQL transport option. Recreating the capture instance discards its CDC history, so reserve this procedure for the synthetic lab.
 
-## Interpret latency
+### Interpret latency
 
 ![Measurement: from commit acknowledgement to analytical visibility](docs/latency-measurement.svg)
 
@@ -63,7 +100,7 @@ On the lab VM, compare the default CDC capture interval with a one-second interv
 
 To assess eligibility for the preview metadata sync V2 migration on this lab's SQL analytics endpoint, run `.\scripts\Upgrade-FabricMetadataSync.ps1 -PreflightOnly`. After collecting a V1 baseline, run the script without the switch to upgrade the endpoint, then repeat the same benchmark. The script checks eligibility for the single lab table before making any change.
 
-## Pause and resume
+### Pause and resume
 
 ```powershell
 .\scripts\Set-LabPower.ps1 -Action Stop
