@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="980" viewBox="0 0 1280 980" role="img" aria-labelledby="title description">
+  <title id="title">Primary VM powered off under load: FCI and AG</title>
+  <desc id="description">Throughput, CDC capture lag and transaction log use every 30 seconds during the node-loss stress runs. Both topologies resume writes within about a minute. On the FCI, capture lag returns to about one second soon after the failover. On the AG, capture stops while the synchronous secondary is down, so capture lag grows by about 30 seconds every 30 seconds and the log cannot be truncated; log use reaches 100 percent and the log grows until the secondary returns and catches up.</desc>
+  <style>text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a } .title { font-size: 26px; font-weight: 700 } .axis { font-size: 12.5px; fill: #426073 } .panel { font-size: 16px; font-weight: 700 } .legend { font-size: 14px } .note { font-size: 13px; fill: #426073 } .grid { stroke: #dbe6ee; stroke-width: 1 }</style>
+  <rect width="1280" height="980" fill="#ffffff"/>
+  <text x="90" y="44" class="title">Primary VM powered off under load: FCI and AG</text>
+  <text x="90" y="72" class="note">Standard_D2s_v5, Premium SSD P15, 250 tps offered (20 rows per transaction), 30-second samples. Shaded: VM powered off.</text>
+  <rect x="90" y="100" width="26" height="4" fill="#16866e"/><text x="124" y="107" class="legend">FCI: owner node powered off</text>
+  <rect x="450" y="100" width="26" height="4" fill="#b45309"/><text x="484" y="107" class="legend">AG: primary replica powered off</text>
+  <text x="90" y="148" class="panel">Committed transactions per second</text>
+  <rect x="485.4" y="160" width="404.4" height="190" fill="#16866e" opacity="0.12"/>
+  <text x="491.4" y="178" class="axis" style="fill:#16866e;font-weight:600">FCI node off</text>
+  <rect x="454.9" y="168" width="405.9" height="182" fill="#b45309" opacity="0.12"/>
+  <text x="460.9" y="196" class="axis" style="fill:#b45309;font-weight:600">AG replica off</text>
+  <line x1="90" x2="1240" y1="350.0" y2="350.0" class="grid"/><text x="80" y="354.0" class="axis" text-anchor="end">0</text>
+  <line x1="90" x2="1240" y1="286.7" y2="286.7" class="grid"/><text x="80" y="290.7" class="axis" text-anchor="end">100</text>
+  <line x1="90" x2="1240" y1="223.3" y2="223.3" class="grid"/><text x="80" y="227.3" class="axis" text-anchor="end">200</text>
+  <line x1="90" x2="1240" y1="160.0" y2="160.0" class="grid"/><text x="80" y="164.0" class="axis" text-anchor="end">300</text>
+  <text x="90.0" y="368" class="axis" text-anchor="middle">0</text>
+  <text x="166.7" y="368" class="axis" text-anchor="middle">1</text>
+  <text x="243.3" y="368" class="axis" text-anchor="middle">2</text>
+  <text x="320.0" y="368" class="axis" text-anchor="middle">3</text>
+  <text x="396.7" y="368" class="axis" text-anchor="middle">4</text>
+  <text x="473.3" y="368" class="axis" text-anchor="middle">5</text>
+  <text x="550.0" y="368" class="axis" text-anchor="middle">6</text>
+  <text x="626.7" y="368" class="axis" text-anchor="middle">7</text>
+  <text x="703.3" y="368" class="axis" text-anchor="middle">8</text>
+  <text x="780.0" y="368" class="axis" text-anchor="middle">9</text>
+  <text x="856.7" y="368" class="axis" text-anchor="middle">10</text>
+  <text x="933.3" y="368" class="axis" text-anchor="middle">11</text>
+  <text x="1010.0" y="368" class="axis" text-anchor="middle">12</text>
+  <text x="1086.7" y="368" class="axis" text-anchor="middle">13</text>
+  <text x="1163.3" y="368" class="axis" text-anchor="middle">14</text>
+  <text x="1240.0" y="368" class="axis" text-anchor="middle">15</text>
+  <polyline points="90.0,231.2 128.3,225.0 166.7,234.9 205.0,227.3 243.3,241.5 281.7,229.5 320.0,236.0 358.3,236.1 396.7,270.1 435.0,258.3 473.3,332.9 511.7,350.0 550.0,289.1 588.3,251.6 626.7,269.0 665.0,229.2 703.3,249.0 741.7,235.4 780.0,241.0 818.3,288.4 856.7,279.8 895.0,244.8 933.3,265.3 971.7,236.1 1010.0,261.5 1048.3,218.8 1086.7,231.0 1125.0,225.8 1163.3,303.0 1201.7,315.9" fill="none" stroke="#16866e" stroke-width="2.5" stroke-linejoin="round"/>
+  <polyline points="90.0,237.8 128.3,296.8 166.7,307.7 205.0,236.9 243.3,213.4 281.7,211.7 320.0,226.1 358.3,225.0 396.7,224.0 435.0,261.4 473.3,350.0 511.7,222.1 550.0,227.9 588.3,237.3 626.7,227.1 665.0,194.1 703.3,330.6 741.7,315.5 780.0,210.0 818.3,192.4 856.7,203.8 895.0,246.3 933.3,230.9 971.7,240.8 1010.0,260.0 1048.3,303.6 1086.7,319.7 1125.0,240.4 1163.3,216.6 1201.7,218.3" fill="none" stroke="#b45309" stroke-width="2.5" stroke-linejoin="round"/>
+  <line x1="90" x2="1240" y1="350" y2="350" stroke="#91b9d5"/>
+  <text x="90" y="408" class="panel">CDC capture lag (seconds)</text>
+  <rect x="485.4" y="420" width="404.4" height="190" fill="#16866e" opacity="0.12"/>
+  <rect x="454.9" y="428" width="405.9" height="182" fill="#b45309" opacity="0.12"/>
+  <line x1="90" x2="1240" y1="610.0" y2="610.0" class="grid"/><text x="80" y="614.0" class="axis" text-anchor="end">0</text>
+  <line x1="90" x2="1240" y1="546.7" y2="546.7" class="grid"/><text x="80" y="550.7" class="axis" text-anchor="end">120</text>
+  <line x1="90" x2="1240" y1="483.3" y2="483.3" class="grid"/><text x="80" y="487.3" class="axis" text-anchor="end">240</text>
+  <line x1="90" x2="1240" y1="420.0" y2="420.0" class="grid"/><text x="80" y="424.0" class="axis" text-anchor="end">360</text>
+  <text x="90.0" y="628" class="axis" text-anchor="middle">0</text>
+  <text x="166.7" y="628" class="axis" text-anchor="middle">1</text>
+  <text x="243.3" y="628" class="axis" text-anchor="middle">2</text>
+  <text x="320.0" y="628" class="axis" text-anchor="middle">3</text>
+  <text x="396.7" y="628" class="axis" text-anchor="middle">4</text>
+  <text x="473.3" y="628" class="axis" text-anchor="middle">5</text>
+  <text x="550.0" y="628" class="axis" text-anchor="middle">6</text>
+  <text x="626.7" y="628" class="axis" text-anchor="middle">7</text>
+  <text x="703.3" y="628" class="axis" text-anchor="middle">8</text>
+  <text x="780.0" y="628" class="axis" text-anchor="middle">9</text>
+  <text x="856.7" y="628" class="axis" text-anchor="middle">10</text>
+  <text x="933.3" y="628" class="axis" text-anchor="middle">11</text>
+  <text x="1010.0" y="628" class="axis" text-anchor="middle">12</text>
+  <text x="1086.7" y="628" class="axis" text-anchor="middle">13</text>
+  <text x="1163.3" y="628" class="axis" text-anchor="middle">14</text>
+  <text x="1240.0" y="628" class="axis" text-anchor="middle">15</text>
+  <polyline points="90.0,609.4 128.3,609.2 166.7,609.4 205.0,609.1 243.3,609.3 281.7,609.4 320.0,609.3 358.3,609.3 396.7,609.2 435.0,609.4 473.3,608.8" fill="none" stroke="#16866e" stroke-width="2.5" stroke-linejoin="round"/>
+  <polyline points="550.0,569.9 588.3,564.6 626.7,604.9 665.0,609.2 703.3,609.3 741.7,608.6 780.0,609.0 818.3,607.9 856.7,609.7 895.0,609.4 933.3,609.4 971.7,609.2 1010.0,609.6 1048.3,609.2 1086.7,609.3 1125.0,609.3 1163.3,609.2 1201.7,608.7" fill="none" stroke="#16866e" stroke-width="2.5" stroke-linejoin="round"/>
+  <polyline points="90.0,609.7 128.3,609.7 166.7,609.7 205.0,607.9 243.3,609.3 281.7,609.1 320.0,609.6 358.3,609.4 396.7,609.3 435.0,609.5 473.3,609.6 511.7,574.0 550.0,558.0 588.3,542.0 626.7,526.0 665.0,509.9 703.3,494.7 741.7,478.3 780.0,462.1 818.3,446.2 856.7,432.7 895.0,455.4 933.3,475.3 971.7,498.8 1010.0,540.8 1048.3,544.6 1086.7,530.5 1125.0,525.2 1163.3,530.5 1201.7,541.5" fill="none" stroke="#b45309" stroke-width="2.5" stroke-linejoin="round"/>
+  <line x1="90" x2="1240" y1="610" y2="610" stroke="#91b9d5"/>
+  <text x="90" y="668" class="panel">Transaction log used (%)</text>
+  <rect x="485.4" y="680" width="404.4" height="190" fill="#16866e" opacity="0.12"/>
+  <rect x="454.9" y="688" width="405.9" height="182" fill="#b45309" opacity="0.12"/>
+  <line x1="90" x2="1240" y1="870.0" y2="870.0" class="grid"/><text x="80" y="874.0" class="axis" text-anchor="end">0</text>
+  <line x1="90" x2="1240" y1="822.5" y2="822.5" class="grid"/><text x="80" y="826.5" class="axis" text-anchor="end">25</text>
+  <line x1="90" x2="1240" y1="775.0" y2="775.0" class="grid"/><text x="80" y="779.0" class="axis" text-anchor="end">50</text>
+  <line x1="90" x2="1240" y1="727.5" y2="727.5" class="grid"/><text x="80" y="731.5" class="axis" text-anchor="end">75</text>
+  <line x1="90" x2="1240" y1="680.0" y2="680.0" class="grid"/><text x="80" y="684.0" class="axis" text-anchor="end">100</text>
+  <text x="90.0" y="888" class="axis" text-anchor="middle">0</text>
+  <text x="166.7" y="888" class="axis" text-anchor="middle">1</text>
+  <text x="243.3" y="888" class="axis" text-anchor="middle">2</text>
+  <text x="320.0" y="888" class="axis" text-anchor="middle">3</text>
+  <text x="396.7" y="888" class="axis" text-anchor="middle">4</text>
+  <text x="473.3" y="888" class="axis" text-anchor="middle">5</text>
+  <text x="550.0" y="888" class="axis" text-anchor="middle">6</text>
+  <text x="626.7" y="888" class="axis" text-anchor="middle">7</text>
+  <text x="703.3" y="888" class="axis" text-anchor="middle">8</text>
+  <text x="780.0" y="888" class="axis" text-anchor="middle">9</text>
+  <text x="856.7" y="888" class="axis" text-anchor="middle">10</text>
+  <text x="933.3" y="888" class="axis" text-anchor="middle">11</text>
+  <text x="1010.0" y="888" class="axis" text-anchor="middle">12</text>
+  <text x="1086.7" y="888" class="axis" text-anchor="middle">13</text>
+  <text x="1163.3" y="888" class="axis" text-anchor="middle">14</text>
+  <text x="1240.0" y="888" class="axis" text-anchor="middle">15</text>
+  <polyline points="90.0,855.8 128.3,830.9 166.7,819.5 205.0,829.1 243.3,818.7 281.7,828.2 320.0,820.2 358.3,829.5 396.7,820.8 435.0,839.0 473.3,833.5" fill="none" stroke="#16866e" stroke-width="2.5" stroke-linejoin="round"/>
+  <polyline points="550.0,830.9 588.3,808.6 626.7,791.9 665.0,829.7 703.3,818.5 741.7,831.0 780.0,823.6 818.3,841.1 856.7,836.9 895.0,838.5 933.3,829.1 971.7,836.9 1010.0,825.7 1048.3,830.1 1086.7,817.4 1125.0,823.8 1163.3,813.8 1201.7,858.2" fill="none" stroke="#16866e" stroke-width="2.5" stroke-linejoin="round"/>
+  <polyline points="90.0,838.8 128.3,825.5 166.7,823.8 205.0,826.1 243.3,829.5 281.7,793.8 320.0,842.1 358.3,810.3 396.7,805.0 435.0,811.7 473.3,809.0 511.7,801.6 550.0,793.8 588.3,786.6 626.7,778.8 665.0,768.9 703.3,767.2 741.7,765.3 780.0,756.6 818.3,746.5 856.7,738.5 895.0,723.9 933.3,691.0 971.7,680.0 1010.0,680.0 1048.3,683.8 1086.7,691.0 1125.0,704.5 1163.3,746.1 1201.7,789.6" fill="none" stroke="#b45309" stroke-width="2.5" stroke-linejoin="round"/>
+  <line x1="90" x2="1240" y1="870" y2="870" stroke="#91b9d5"/>
+  <text x="665" y="950" class="axis" text-anchor="middle">Minutes since the load started</text>
+</svg>

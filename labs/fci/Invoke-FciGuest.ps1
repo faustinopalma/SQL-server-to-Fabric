@@ -1,12 +1,23 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Prefix,
-    [Parameter(Mandatory)][ValidateSet('Domain','Accounts','Join','Cluster','Witness','ShareMedia','CopyMedia','Install','AddNode','Endpoint','Initialize','Firewall','Status','Workload','Exercise','Move','Diagnose')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Domain','Accounts','Join','Cluster','Witness','ShareMedia','CopyMedia','Install','AddNode','Endpoint','Initialize','Firewall','Status','Workload','Exercise','Move','Diagnose','StressSetup','Stress','CdcCleanup')][string]$Phase,
     [Parameter(Mandatory)][ValidateSet('DC','Node1','Node2','Media')][string]$HostRole,
     [switch]$DomainUser,
     [ValidateRange(100,2147483600)][int]$FirstOrderId = 100,
     [ValidateRange(10,1500)][int]$WorkloadSeconds = 300,
-    [ValidateRange(1,200)][int]$WorkloadRate = 10
+    [ValidateRange(1,200)][int]$WorkloadRate = 10,
+    # Stress phase: comma-separated stream counts (several values run a calibration sweep), rows per
+    # transaction, total offered transactions per second (0 = closed loop), and a label for the report files.
+    [string]$Steps = '4',
+    [ValidateRange(1,5000)][int]$RowsPerTransaction = 100,
+    [ValidateRange(0,10000)][double]$TransactionsPerSecond = 0,
+    [string]$Label = 'stress',
+    [int]$LargeAtSeconds = 0,
+    [int]$LargeFrom = 0,
+    [int]$LargeTo = 0,
+    # CdcCleanup phase: change rows newer than this many minutes are kept.
+    [ValidateRange(5,4320)][int]$KeepMinutes = 60
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,6 +62,25 @@ if ($Phase -eq 'Workload') {
     $config | Add-Member -NotePropertyName firstOrderId -NotePropertyValue $FirstOrderId
     $config | Add-Member -NotePropertyName workloadSeconds -NotePropertyValue $WorkloadSeconds
     $config | Add-Member -NotePropertyName workloadRate -NotePropertyValue $WorkloadRate
+}
+if ($Phase -in 'StressSetup','Stress') {
+    $stress = Join-Path (Split-Path $PSScriptRoot) 'stress'
+    $config | Add-Member -NotePropertyName stressGuest -NotePropertyValue (Get-Content -Raw (Join-Path $stress 'StressGuest.ps1'))
+    $config | Add-Member -NotePropertyName logBackupSql -NotePropertyValue (Get-Content -Raw (Join-Path $stress 'log-backup-job.sql'))
+    $config | Add-Member -NotePropertyName stressSql -NotePropertyValue (Get-Content -Raw (Join-Path $stress 'stress.sql'))
+    $config | Add-Member -NotePropertyName stressSource -NotePropertyValue (Get-Content -Raw (Join-Path $stress 'StressLoad.cs'))
+    $config | Add-Member -NotePropertyName stressSteps -NotePropertyValue @($Steps -split ',' | ForEach-Object { [int]$_ })
+    $config | Add-Member -NotePropertyName stressRows -NotePropertyValue $RowsPerTransaction
+    $config | Add-Member -NotePropertyName stressTps -NotePropertyValue $TransactionsPerSecond
+    $config | Add-Member -NotePropertyName stressSeconds -NotePropertyValue $WorkloadSeconds
+    $config | Add-Member -NotePropertyName stressLabel -NotePropertyValue $Label
+    $config | Add-Member -NotePropertyName largeAtSeconds -NotePropertyValue $LargeAtSeconds
+    $config | Add-Member -NotePropertyName largeFrom -NotePropertyValue $LargeFrom
+    $config | Add-Member -NotePropertyName largeTo -NotePropertyValue $LargeTo
+}
+if ($Phase -eq 'CdcCleanup') {
+    $config | Add-Member -NotePropertyName cdcCleanupSql -NotePropertyValue (Get-Content -Raw (Join-Path (Split-Path $PSScriptRoot) 'stress\cdc-cleanup.sql'))
+    $config | Add-Member -NotePropertyName keepMinutes -NotePropertyValue $KeepMinutes
 }
 if ($Phase -eq 'Exercise') {
     $mirror = Get-Content -Raw (Join-Path $private 'mirror.json') | ConvertFrom-Json
@@ -166,7 +196,11 @@ do {
         throw "Run Command could not provision phase $Phase."
     }
 } while ([DateTime]::UtcNow -lt $deadline)
-$report = if ($Phase -in 'Exercise','Workload') { "$HostRole-$Phase-$FirstOrderId.json" } else { "$HostRole-$Phase.json" }
+$report = switch ($Phase) {
+    { $_ -in 'Exercise','Workload' } { "$HostRole-$Phase-$FirstOrderId.json" }
+    Stress { "$HostRole-$Phase-$Label.json" }
+    default { "$HostRole-$Phase.json" }
+}
 $view | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $private $report)
 if (!$view.startTime -or ([DateTime]$view.startTime).ToUniversalTime() -lt $requestedUtc.AddMinutes(-2)) {
     throw "Phase $Phase on $HostRole returned a previous execution (started $($view.startTime))."

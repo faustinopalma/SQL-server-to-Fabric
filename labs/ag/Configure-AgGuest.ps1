@@ -398,6 +398,11 @@ WHERE j.name LIKE N'cdc.%' OR j.name = @Job
             ownerChanges = $transitions -join ' | '
         } | ConvertTo-Json -Compress
     }
+    CdcCleanup {
+        # Deletes run in batches that commit on their own, so a timeout keeps the progress made; rerun to continue.
+        Format-Rows (Invoke-Sql $listener $Config.cdcCleanupSql -Parameters @{ KeepMinutes = [int]$Config.keepMinutes } `
+            -Database $db -Timeout 1500)
+    }
     Status {
         Format-Rows (Get-Replicas)
         (Invoke-Sql $listener @'
@@ -413,9 +418,13 @@ SELECT @@SERVERNAME AS ServerName,
        (SELECT SUM(Amount) FROM dbo.Orders) AS AmountSum,
        (SELECT COUNT(*) FROM dbo.LoadEvents) AS LoadEvents,
        (SELECT MAX(EventId) FROM dbo.LoadEvents) AS MaxEventId,
+       (SELECT SUM(reserved_page_count) / 128 FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'dbo.Orders')) AS OrdersMb,
+       (SELECT SUM(ps.row_count) FROM sys.dm_db_partition_stats AS ps JOIN sys.tables AS t ON t.object_id = ps.object_id
+         WHERE t.schema_id = SCHEMA_ID(N'cdc') AND t.name LIKE N'%[_]CT' AND ps.index_id IN (0, 1)) AS CdcChangeRows,
+       (SELECT retention FROM msdb.dbo.cdc_jobs WHERE database_id = DB_ID() AND job_type = N'cleanup') AS CdcRetentionMinutes,
        (SELECT is_disabled FROM sys.server_principals WHERE sid = 0x01) AS SaDisabled,
        (SELECT COUNT(*) FROM sys.server_principals WHERE name = @Login) AS MirrorLogin
-'@ @{ Login = $Config.mirrorLogin } -Database $db) | Format-List | Out-String
+'@ @{ Login = $Config.mirrorLogin } -Database $db -Timeout 300) | Format-List | Out-String
     }
     Failover {
         # Planned manual failover without data loss: issued on the synchronized secondary.
@@ -450,6 +459,12 @@ SELECT @@SERVERNAME AS ServerName,
             try { $null = Invoke-Sql "tcp:$node.$($Config.domain),1433" 'DBCC TRACEOFF (1448, -1);' } catch { "$node`: $($_.Exception.Message)" }
         }
         Format-Rows (Get-Replicas)
+    }
+    StressSetup {
+        & ([scriptblock]::Create($Config.stressGuest)) Setup $Config $listener $db @($Config.nodes | ForEach-Object { "tcp:$_.$($Config.domain),1433" })
+    }
+    Stress {
+        & ([scriptblock]::Create($Config.stressGuest)) Run $Config $listener $db @()
     }
     Diagnose {
         Format-Rows (Get-Replicas)

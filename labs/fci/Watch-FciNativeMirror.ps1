@@ -9,7 +9,10 @@ param(
     # Stop early once Fabric has caught up with this many events after the workload ended.
     [long]$ExpectedMaxEventId = 0,
     # Ignore events from earlier runs.
-    [long]$AfterEventId = 0
+    [long]$AfterEventId = 0,
+    # Every n-th batch event becomes an Orders probe: the time its first surviving order row appears in Fabric.
+    [ValidateRange(0,100000)][int]$OrdersProbeEvery = 0,
+    [ValidateRange(5,120)][int]$OrdersPollSeconds = 15
 )
 
 # Runs on the workstation: the FCI VNet has no internet egress, so Fabric is observed from outside.
@@ -44,6 +47,9 @@ function Open-Target {
 
 $events = [Collections.Generic.List[object]]::new()
 $statusLog = [Collections.Generic.List[object]]::new()
+$probes = [Collections.Generic.List[object]]::new()
+$pending = [Collections.Generic.Queue[object]]::new()
+$nextOrders = 0
 $queryErrors = 0
 $last = $AfterEventId
 $target = $null
@@ -92,9 +98,28 @@ while ($clock.Elapsed.TotalSeconds -lt $DurationSeconds) {
                     node = $reader.GetString(3); committedUtc = $committed.ToString('o'); seenUtc = $seen.ToString('o')
                     latencySeconds = [math]::Round(($seen - $committed).TotalSeconds, 2)
                 })
+                if ($OrdersProbeEvery -gt 0 -and $events[-1].operation -eq 'B' -and $events.Count % $OrdersProbeEvery -eq 0) {
+                    # The first order of a block is a multiple of 4 and is deleted two batches later; the next one stays.
+                    $probe = [pscustomobject]@{ eventId = $events[-1].eventId; orderId = $events[-1].orderId + 1; committedUtc = $committed; seenUtc = $null }
+                    $probes.Add($probe); $pending.Enqueue($probe)
+                }
                 $last = $reader.GetInt64(0)
             }
         } finally { $reader.Dispose(); $cmd.Dispose() }
+        if ($pending.Count -and $clock.Elapsed.TotalSeconds -ge $nextOrders) {
+            $nextOrders = $clock.Elapsed.TotalSeconds + $OrdersPollSeconds
+            # Changes land in commit order, so checking the oldest pending probes is enough.
+            $batch = @($pending.ToArray() | Select-Object -First 1000)
+            $cmd = $target.CreateCommand()
+            $cmd.CommandTimeout = 30
+            $cmd.CommandText = "SELECT OrderId FROM dbo.Orders WHERE OrderId IN ($(($batch.orderId) -join ','))"
+            $found = [Collections.Generic.HashSet[int]]::new()
+            $reader = $cmd.ExecuteReader()
+            $seen = [DateTime]::UtcNow
+            try { while ($reader.Read()) { [void]$found.Add($reader.GetInt32(0)) } } finally { $reader.Dispose(); $cmd.Dispose() }
+            foreach ($probe in $batch) { if ($found.Contains($probe.orderId)) { $probe.seenUtc = $seen } }
+            while ($pending.Count -and $pending.Peek().seenUtc) { [void]$pending.Dequeue() }
+        }
     } catch {
         $queryErrors++
         if ($target) { $target.Dispose(); $target = $null }
@@ -127,12 +152,19 @@ SELECT (SELECT COUNT(*) FROM dbo.Orders) AS Orders,
 
 $events | Export-Csv (Join-Path $results "$Label-events.csv")
 $statusLog | Export-Csv (Join-Path $results "$Label-status.csv")
+if ($probes.Count) {
+    $probes | Select-Object eventId, orderId, @{ n = 'committedUtc'; e = { $_.committedUtc.ToString('o') } },
+        @{ n = 'seenUtc'; e = { if ($_.seenUtc) { $_.seenUtc.ToString('o') } } },
+        @{ n = 'latencySeconds'; e = { if ($_.seenUtc) { [math]::Round(($_.seenUtc - $_.committedUtc).TotalSeconds, 1) } } } |
+        Export-Csv (Join-Path $results "$Label-orders.csv")
+}
 function Get-Percentile($values, [double]$p) {
     if (!$values) { return $null }
     $sorted = @($values | Sort-Object)
     $sorted[[math]::Min($sorted.Count - 1, [math]::Ceiling($p * $sorted.Count) - 1)]
 }
 $latency = @($events.latencySeconds)
+$ordersLatency = @($probes | Where-Object seenUtc | ForEach-Object { ($_.seenUtc - $_.committedUtc).TotalSeconds })
 $arrivalGap = 0
 for ($i = 1; $i -lt $events.Count; $i++) {
     $gap = ([DateTime]$events[$i].committedUtc - [DateTime]$events[$i - 1].committedUtc).TotalSeconds
@@ -145,6 +177,11 @@ for ($i = 1; $i -lt $events.Count; $i++) {
     latencyP50 = Get-Percentile $latency 0.50
     latencyP95 = Get-Percentile $latency 0.95
     latencyMax = Get-Percentile $latency 1.0
+    ordersProbes = $probes.Count
+    ordersProbesSeen = $ordersLatency.Count
+    ordersLatencyP50 = if ($ordersLatency) { [math]::Round((Get-Percentile $ordersLatency 0.50), 1) }
+    ordersLatencyP95 = if ($ordersLatency) { [math]::Round((Get-Percentile $ordersLatency 0.95), 1) }
+    ordersLatencyMax = if ($ordersLatency) { [math]::Round((Get-Percentile $ordersLatency 1.0), 1) }
     nodes = ($events | Group-Object node | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ','
     maxCommitGapSeconds = $arrivalGap
     mirrorStatuses = ($statusLog.mirror | Select-Object -Unique) -join ','

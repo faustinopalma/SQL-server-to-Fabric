@@ -31,9 +31,12 @@ $batches = @(Import-Csv (Join-Path $results "$Label-status.csv") |
 
 $landing = [Collections.Generic.List[double]]::new()
 $visibility = [Collections.Generic.List[double]]::new()
+# Batches are sorted by cumulative rows and events by arrival, so one forward pass pairs them.
+$b = 0
 for ($i = 0; $i -lt $events.Count; $i++) {
-    $batch = $batches | Where-Object { $_.rows -ge $BaseRows + $i + 1 } | Select-Object -First 1
-    if (!$batch) { continue }
+    while ($b -lt $batches.Count -and $batches[$b].rows -lt $BaseRows + $i + 1) { $b++ }
+    if ($b -ge $batches.Count) { break }
+    $batch = $batches[$b]
     $committed = ConvertTo-Utc $events[$i].committedUtc
     $seen = ConvertTo-Utc $events[$i].seenUtc
     $landing.Add(($batch.landedUtc - $committed).TotalSeconds)
@@ -41,11 +44,18 @@ for ($i = 0; $i -lt $events.Count; $i++) {
 }
 function Get-Percentile($values, [double]$p) {
     if (!$values.Count) { return $null }
-    $sorted = @($values | Sort-Object)
+    $sorted = $values.ToArray(); [Array]::Sort($sorted)
     [math]::Round($sorted[[math]::Min($sorted.Count - 1, [math]::Ceiling($p * $sorted.Count) - 1)], 1)
 }
 $runBatches = @($batches | Where-Object rows -gt $BaseRows)
 $intervals = for ($i = 1; $i -lt $runBatches.Count; $i++) { ($runBatches[$i].landedUtc - $runBatches[$i - 1].landedUtc).TotalSeconds }
+# Orders carries the volume: rows applied per landed batch show whether Fabric keeps pace with the source.
+$orders = @(Import-Csv (Join-Path $results "$Label-status.csv") |
+    Where-Object { $_.table -eq 'dbo.Orders' -and $_.lastSyncUtc } |
+    ForEach-Object { [pscustomobject]@{ rows = [long]$_.processedRows; landedUtc = ConvertTo-Utc $_.lastSyncUtc } } |
+    Sort-Object rows -Unique)
+$ordersApplied = if ($orders.Count -gt 1) { $orders[-1].rows - $orders[0].rows } else { 0 }
+$ordersSpan = if ($orders.Count -gt 1) { ($orders[-1].landedUtc - $orders[0].landedUtc).TotalSeconds } else { 0 }
 [pscustomobject]@{
     label = $Label
     eventsMatched = $landing.Count
@@ -56,4 +66,7 @@ $intervals = for ($i = 1; $i -lt $runBatches.Count; $i++) { ($runBatches[$i].lan
     endpointLagMax = Get-Percentile $visibility 1.0
     batches = $runBatches.Count
     maxBatchIntervalSeconds = if ($intervals) { [math]::Round(($intervals | Measure-Object -Maximum).Maximum, 0) }
+    ordersRowsApplied = $ordersApplied
+    ordersRowsPerSecond = if ($ordersSpan -gt 0) { [math]::Round($ordersApplied / $ordersSpan) }
+    ordersMaxBatchRows = if ($orders.Count -gt 1) { (@(for ($i = 1; $i -lt $orders.Count; $i++) { $orders[$i].rows - $orders[$i - 1].rows }) | Measure-Object -Maximum).Maximum }
 }

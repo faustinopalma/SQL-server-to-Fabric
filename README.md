@@ -4,7 +4,7 @@ Measure how quickly a committed SQL Server transaction becomes visible to an ana
 
 See [lab validation](RESULTS.md) for measured results.
 
-The [FCI lab](labs/fci/README.md) extends the test to a two-node SQL Server 2022 failover cluster instance, including planned and unplanned failovers; see its [results](labs/fci/native-mirror-results.md). The [AG lab](labs/ag/README.md) repeats the same tests on a two-replica Always On availability group; see its [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md) and the [topology comparison](docs/mirroring-topologies.md).
+The [FCI lab](labs/fci/README.md) extends the test to a two-node SQL Server 2022 failover cluster instance, including planned and unplanned failovers; see its [results](labs/fci/native-mirror-results.md). The [AG lab](labs/ag/README.md) repeats the same tests on a two-replica Always On availability group; see its [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md) and the [topology comparison](docs/mirroring-topologies.md). The [stress tests](labs/stress/README.md) push both topologies with a heavy write load, repeated failovers and node loss on the smallest instances; see the [stress results](labs/stress/stress-results.md).
 
 ## Architecture
 

@@ -268,6 +268,8 @@ END;
         try {
             $sql.Open()
             $cmd = $sql.CreateCommand()
+            # Full scans of Orders on a cold buffer pool after a failover can exceed the 30 s default.
+            $cmd.CommandTimeout = 300
             $cmd.CommandText = @'
 SELECT CONVERT(sysname, SERVERPROPERTY('ServerName')) AS ServerName,
        CONVERT(sysname, SERVERPROPERTY('ComputerNamePhysicalNetBIOS')) AS PhysicalNode,
@@ -281,12 +283,31 @@ SELECT CONVERT(sysname, SERVERPROPERTY('ServerName')) AS ServerName,
        (SELECT SUM(Amount) FROM dbo.Orders) AS AmountSum,
        (SELECT COUNT(*) FROM dbo.LoadEvents) AS LoadEvents,
        (SELECT MAX(EventId) FROM dbo.LoadEvents) AS MaxEventId,
+       (SELECT SUM(reserved_page_count) / 128 FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'dbo.Orders')) AS OrdersMb,
+       (SELECT SUM(ps.row_count) FROM sys.dm_db_partition_stats AS ps JOIN sys.tables AS t ON t.object_id = ps.object_id
+         WHERE t.schema_id = SCHEMA_ID(N'cdc') AND t.name LIKE N'%[_]CT' AND ps.index_id IN (0, 1)) AS CdcChangeRows,
+       (SELECT retention FROM msdb.dbo.cdc_jobs WHERE database_id = DB_ID() AND job_type = N'cleanup') AS CdcRetentionMinutes,
        (SELECT is_disabled FROM sys.server_principals WHERE sid = 0x01) AS SaDisabled,
        (SELECT COUNT(*) FROM sys.server_principals WHERE name = N'fabric_fci_reader') AS MirrorLogin;
 '@
             $reader = $cmd.ExecuteReader()
             $table = [Data.DataTable]::new(); $table.Load($reader)
             $table | Format-List | Out-String
+        } finally { $sql.Dispose() }
+    }
+    CdcCleanup {
+        $server = "$($Config.sqlName).$($Config.domain)"
+        $sql = [System.Data.SqlClient.SqlConnection]::new(
+            "Server=tcp:${server},1433;Database=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+        try {
+            $sql.Open()
+            $cmd = $sql.CreateCommand()
+            # Deletes run in batches that commit on their own, so a timeout keeps the progress made; rerun to continue.
+            $cmd.CommandTimeout = 1500
+            $cmd.CommandText = $Config.cdcCleanupSql
+            [void]$cmd.Parameters.AddWithValue('@KeepMinutes', [int]$Config.keepMinutes)
+            $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
+            $table | Format-Table -AutoSize | Out-String -Width 200
         } finally { $sql.Dispose() }
     }
     Firewall {
@@ -307,7 +328,10 @@ SELECT CONVERT(sysname, SERVERPROPERTY('ServerName')) AS ServerName,
                 "SELECT CONVERT(sysname, SERVERPROPERTY('ComputerNamePhysicalNetBIOS')) AS PhysicalNode, sqlserver_start_time, SYSUTCDATETIME() AS NowUtc FROM sys.dm_os_sys_info",
                 "SELECT name, create_date, state_desc, recovery_model_desc AS rm, is_cdc_enabled AS cdc FROM sys.databases WHERE database_id > 4",
                 "SELECT PhysicalNode, COUNT(*) AS Events, MIN(EventId) AS MinId, MAX(EventId) AS MaxId, MIN(CommittedAtUtc) AS FirstUtc, MAX(CommittedAtUtc) AS LastUtc FROM FciMirrorLab.dbo.LoadEvents GROUP BY PhysicalNode",
-                "SELECT TOP (5) restore_date, destination_database_name, restore_type FROM msdb.dbo.restorehistory ORDER BY restore_date DESC")) {
+                "SELECT TOP (5) restore_date, destination_database_name, restore_type FROM msdb.dbo.restorehistory ORDER BY restore_date DESC",
+                # Physical reads by index since the instance started: shows which objects miss the buffer pool.
+                "SELECT TOP (6) OBJECT_SCHEMA_NAME(s.object_id, s.database_id) + '.' + OBJECT_NAME(s.object_id, s.database_id) AS Obj, s.index_id AS Ix, SUM(s.page_io_latch_wait_count) AS IoWaits, SUM(s.page_io_latch_wait_in_ms) AS IoWaitMs, SUM(s.range_scan_count) AS Scans FROM sys.dm_db_index_operational_stats(DB_ID('FciMirrorLab'), NULL, NULL, NULL) s GROUP BY s.database_id, s.object_id, s.index_id ORDER BY IoWaits DESC",
+                "SELECT DB_NAME(f.database_id) AS Db, f.file_id AS F, f.num_of_reads AS Reads, f.num_of_bytes_read / 1048576 AS ReadMb, f.num_of_writes AS Writes, (SELECT committed_kb / 1024 FROM sys.dm_os_sys_info) AS SqlMemMb FROM sys.dm_io_virtual_file_stats(NULL, NULL) f WHERE f.num_of_reads > 1000")) {
                 $cmd = $sql.CreateCommand(); $cmd.CommandText = $query
                 $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
                 $table | Format-Table -AutoSize | Out-String -Width 250
@@ -325,6 +349,13 @@ SELECT CONVERT(sysname, SERVERPROPERTY('ServerName')) AS ServerName,
         & ([scriptblock]::Create($Config.exercise)) -Source "$($Config.sqlName).$($Config.domain)" `
             -FabricEndpoint $Config.analyticsEndpoint -MirrorName $Config.mirrorName -FirstOrderId $Config.firstOrderId `
             -Cycles 2 -FabricToken (ConvertTo-SecureString $PhaseSecret -AsPlainText -Force)
+    }
+    StressSetup {
+        $vnn = "tcp:$($Config.sqlName).$($Config.domain),1433"
+        & ([scriptblock]::Create($Config.stressGuest)) Setup $Config $vnn 'FciMirrorLab' @($vnn)
+    }
+    Stress {
+        & ([scriptblock]::Create($Config.stressGuest)) Run $Config "tcp:$($Config.sqlName).$($Config.domain),1433" 'FciMirrorLab' @()
     }
     Move {
         $before = (Get-ClusterGroup -Name $role).OwnerNode.Name

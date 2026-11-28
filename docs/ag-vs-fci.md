@@ -80,11 +80,23 @@ Both labs used SQL Server 2022 Developer on `Standard_D2s_v5` VMs in the same VN
 
 Steady-state landing is the same for both, because the F2 batch cycle sets it. The AG recovered client writes faster in both failover types, because its secondary was already running with the log redone. The FCI kept the feed to Fabric running after a node loss, while the AG needed an intervention. Each scenario ran once; differences of a few seconds are within run-to-run variation.
 
+### Under heavy load
+
+The [stress tests](../labs/stress/stress-results.md) repeated these scenarios at about 200 transactions per second (9,000 row changes per second) on the same small VMs. Both topologies kept the mirror `Running` with exact parity through every fault, and the differences above grew:
+
+- After an FCI move or node loss, Fabric resumed within minutes. After an AG failover, Fabric landed nothing for up to 21 minutes, and with three failovers 3 minutes apart nothing landed until the load ended.
+- After the loss of the AG primary, capture stopped and the log could not truncate until the replica returned; the last orders reached Fabric 53 minutes after the load ended.
+- The FCI hit a storage limit instead. With the default three-day CDC retention, the change tables grew to 60 million rows, Fabric's key-based reads no longer fitted in memory, and the shared disk, which has no host caching or bursting, saturated. A short CDC retention removed the problem.
+
+![Throughput, CDC capture lag and log use during the node-loss runs](stress-node-loss.svg)
+
 ## Choosing between them for Fabric mirroring
 
 - **Support.** Microsoft supports Fabric mirroring from the primary database of an AG, through the listener. FCIs are listed as unsupported, although the FCI lab mirrored through failovers without reseed.
 - **Data protection.** An AG adds an independent copy of the data and a path to disaster recovery; an FCI depends on the redundancy of its shared storage.
 - **Operations.** An FCI keeps CDC jobs, logins and other instance objects in one place. An AG needs them on every replica, kept in step by automation such as the guard job.
-- **Feed continuity.** With synchronous replicas, the loss of a replica pauses the feed to Fabric until the replica returns or is switched to asynchronous commit. An alert with a runbook for the `Relax` and `Restore` steps keeps the pause short. An FCI does not have this dependency.
+- **Feed continuity.** With synchronous replicas, the loss of a replica pauses the feed to Fabric until the replica returns or is switched to asynchronous commit. An alert with a runbook for the `Relax` and `Restore` steps keeps the pause short. An FCI does not have this dependency. Under heavy load each AG failover also pauses Fabric for several minutes, while after an FCI move the feed resumes sooner.
+- **Storage.** Fabric reads the CDC change tables by key. On an FCI those reads share the limits of an uncached shared disk with the log writes, so keep CDC retention short and provision the shared disk for both. AG replicas use their own disks with host caching.
+- **Gateway sizing.** Each VNet data gateway member consumes 4 CU in either topology; size the capacity for the members plus the analytical queries.
 
 References: [Failover cluster instances](https://learn.microsoft.com/en-us/sql/sql-server/failover-clusters/windows/always-on-failover-cluster-instances-sql-server) · [Availability groups overview](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/overview-of-always-on-availability-groups-sql-server) · [Contained availability groups](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/contained-availability-groups-overview) · [CDC with availability groups](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/replicate-track-change-data-capture-always-on-availability) · [Fabric mirroring and availability groups](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server#fabric-mirroring-and-always-on-availability-groups) · [Fabric SQL Server mirroring limitations](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server-limitations).
