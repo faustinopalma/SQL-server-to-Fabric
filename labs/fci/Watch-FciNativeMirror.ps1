@@ -2,7 +2,9 @@
 param(
     [Parameter(Mandatory)][string]$Prefix,
     [Parameter(Mandatory)][string]$Label,
-    [ValidateSet('fci','ag')][string]$Lab = 'fci',
+    [ValidateSet('fci','ag','nested')][string]$Lab = 'fci',
+    # Mirror metadata file in the private folder (the nested lab has one per instance, e.g. mirror22.json).
+    [string]$MirrorFile = 'native-mirror.json',
     [ValidateRange(30,3600)][int]$DurationSeconds = 600,
     [ValidateRange(1,30)][int]$PollSeconds = 2,
     [ValidateRange(5,120)][int]$StatusSeconds = 10,
@@ -20,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $private = Join-Path (Split-Path (Split-Path $PSScriptRoot)) "private\$Lab-$Prefix"
 $config = Get-Content -Raw (Join-Path $private 'deployment.json') | ConvertFrom-Json
-$mirror = Get-Content -Raw (Join-Path $private 'native-mirror.json') | ConvertFrom-Json
+$mirror = Get-Content -Raw (Join-Path $private $MirrorFile) | ConvertFrom-Json
 $results = Join-Path $private 'results'
 [void](New-Item $results -ItemType Directory -Force)
 
