@@ -40,13 +40,29 @@ Compared with the on-premises data gateway, this option needs no gateway servers
    - *On-premises data gateway:* install two on-premises data gateway members in a cluster in the site VNet and route all egress through Azure Firewall with only the documented gateway FQDNs and ports, optionally through an explicit proxy. Add tests for the loss of one gateway member, both members down for 10 minutes, a gateway update, and a firewall rule removed during load.
 
    In both cases repeat the baseline, planned move and node-loss tests. This tests the network path that carries every on-premises mirror.
-2. **Multi-subnet FCI connected by name.** Rebuild the FCI with one node per subnet and no load balancer, which Microsoft recommends [to match the on-premises experience](https://learn.microsoft.com/en-us/azure/azure-sql/virtual-machines/windows/failover-cluster-instance-overview). Point the Fabric connection at the virtual network name. Run failovers across subnets with `RegisterAllProvidersIP` set to 1 and to 0, and with a short `HostRecordTTL`, and measure how long the gateway takes to reconnect. A single-subnet on-premises cluster keeps the same IP across failovers, as the load balancer did in the current lab, so the current results already cover that case.
+2. **Multi-subnet FCI connected by name.** Rebuild the FCI with one node per subnet and no load balancer, which Microsoft recommends [to match the on-premises experience](https://learn.microsoft.com/en-us/azure/azure-sql/virtual-machines/windows/failover-cluster-instance-overview). Point the Fabric connection at the virtual network name. Run failovers across subnets with `RegisterAllProvidersIP` set to 1 and to 0, and with a short `HostRecordTTL`, and measure how long the gateway takes to reconnect. A single-subnet on-premises cluster keeps the same IP across failovers, as the load balancer did in the current lab, so the current results already cover that case from the gateway's side; the next section covers how network devices handle the moved IP.
 3. **Enterprise PKI and a hardened instance.** Add Active Directory Certificate Services to the lab domain, issue a certificate for the virtual network name on both nodes, force encryption, and switch the Fabric connection to `Encrypted`. After CDC is enabled, reduce the mirroring login to the documented minimum. If the customer's instances use Windows authentication only, test that mode through the on-premises gateway.
 4. **A database shaped like the customer's.** Load the customer's schema with anonymized or generated data. Add scripted events: a DDL release, an index rebuild of the largest table, a two-hour batch and a long open transaction. Measure capture lag, log use and Fabric freshness.
 5. **Customer versions and operations.** Use the customer's SQL Server version, CU, edition and Windows Server version. During load, run Cluster-Aware Updating and a CU install on the FCI, and the customer's backup software.
 6. **Uplink limits.** Throttle the gateway hosts' outbound bandwidth to the customer's uplink with a Windows QoS policy. Time an initial snapshot of the largest table and the catch-up after a 30-minute gateway outage.
 
-Reproducing a single-subnet cluster IP that moves by ARP, or an iSCSI SAN, needs nested Hyper-V or physical hardware. Upgrade 2 and the pilot below cover the same risks at lower cost.
+## A datacenter-like environment, with or without nested virtualization
+
+Most of what makes a datacenter different sits above layer 2 and can run on ordinary Azure VMs in the site VNet:
+
+| Datacenter element | Azure VM equivalent without nesting |
+|---|---|
+| Perimeter firewall and router | A network virtual appliance (OPNsense, pfSense or a Linux router) with user-defined routes forcing all site traffic through it; it terminates the IPsec tunnel to the gateway VNet like a customer edge device |
+| SAN with multipath | A storage VM running Windows Server iSCSI Target Server, which supports the SCSI-3 persistent reservations that failover clustering needs, reached by both nodes over two subnets with MPIO; it replaces the Azure shared disk |
+| WAN or internet uplink | `tc netem` and `tc tbf` on the Linux router to add latency, jitter, loss and a bandwidth cap |
+| Corporate proxy with TLS inspection | Squid with SSL bump and a CA trusted by the gateway hosts |
+| Domain services | The lab domain controller with integrated DNS, AD Certificate Services and Group Policy hardening |
+
+What Azure VMs can't reproduce is layer 2. The Azure network ignores gratuitous ARP and floating IPs, so a single-subnet virtual network name whose IP moves between nodes, the most common on-premises FCI, needs a load balancer or a DNN in Azure. Nested Hyper-V restores that behavior: one large VM with nested virtualization support (for example the Dsv5 or Esv5 series) runs an internal virtual switch, the two cluster nodes, the iSCSI target and a router VM that connects the nested network to the Azure VNet. It also brings hypervisor events such as live migration of a cluster node.
+
+Nesting costs fidelity elsewhere. Disk and network latency are those of two virtualization layers, so failover and freshness timings stop being representative, and a single host is a shared point of failure. Its added value is one scenario: the gateway reconnecting to the same IP after the IP moves by ARP. The risk in that scenario lies in the customer's network devices: a router or firewall that ignores gratuitous ARP keeps sending traffic to the old node until its ARP entry expires. Testing that needs the customer's devices, so the pilot covers it better.
+
+Recommended order: build the datacenter VNet without nesting (upgrades 1, 2, 3 and 6 on the components above), then the pilot. Add a nested host only if the customer's FCI is single-subnet and its network team can't confirm how the edge devices handle gratuitous ARP.
 
 ## Pilot on the customer's pre-production FCI
 
