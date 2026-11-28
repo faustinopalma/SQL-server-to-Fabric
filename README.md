@@ -28,12 +28,14 @@ What a production design on an FCI has to plan for:
 - **Gateway capacity.** Each VNet data gateway member consumes 4 CU; size the Fabric capacity for the gateway plus the analytical queries.
 - **Connection encryption.** With the instance's self-signed certificate, encrypted connections failed and the lab mirrored over an unencrypted private link. Install a certificate from a trusted CA on both nodes and use encryption.
 
+The lab ran on Azure VMs with a VNet data gateway. [Carrying the FCI result on-premises](labs/fci/on-premises-validation.md) lists what an on-premises installation adds (on-premises data gateway, firewall and proxy, multi-subnet DNS, enterprise TLS, schema changes, patching) and the lab upgrades and pilot criteria that cover it.
+
 ## Labs
 
 | Lab | Topology | Purpose | Documentation |
 |---|---|---|---|
 | Standalone | One SQL Server 2022 VM | Base network path and latency of single transactions; deployment steps below | [Lab validation](RESULTS.md) |
-| **FCI** | Two-node FCI on an Azure shared disk, domain controller with file share witness | Native mirroring through planned and unplanned failovers; Open Mirroring alternatives with a CDC publisher | [FCI lab](labs/fci/README.md), [native mirroring results](labs/fci/native-mirror-results.md), [partner compatibility](labs/fci/partner-compatibility.md), [publisher requirements](labs/fci/publisher-requirements.md) |
+| **FCI** | Two-node FCI on an Azure shared disk, domain controller with file share witness | Native mirroring through planned and unplanned failovers; Open Mirroring alternatives with a CDC publisher | [FCI lab](labs/fci/README.md), [native mirroring results](labs/fci/native-mirror-results.md), [partner compatibility](labs/fci/partner-compatibility.md), [publisher requirements](labs/fci/publisher-requirements.md), [on-premises validation](labs/fci/on-premises-validation.md) |
 | AG | Two-replica synchronous Always On availability group with listener | The same tests on the supported high-availability topology, for comparison | [AG lab](labs/ag/README.md), [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md) |
 | Stress | FCI and AG on the smallest instances | Heavy write load, repeated failovers, node loss and gateway scaling on both topologies | [Stress tests](labs/stress/README.md), [stress results](labs/stress/stress-results.md) |
 

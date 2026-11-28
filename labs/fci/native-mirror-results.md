@@ -85,6 +85,8 @@ Open points before relying on native mirroring for an FCI:
 4. Behavior during longer outages, such as both nodes down beyond the CDC retention period, and during CDC cleanup.
 5. Repeated runs, since each scenario ran once.
 
+The [stress tests](../stress/stress-results.md) later covered repeated failovers and CDC cleanup under load; an outage longer than the CDC retention period remains untested. [On-premises validation](on-premises-validation.md) covers the gaps between this Azure lab and an on-premises installation, with a test plan.
+
 ## Reproduce
 
 Prerequisites: the FCI from the [lab runbook](README.md) is installed, the capacity is running, and `AZURE_CONFIG_DIR` points to the authorized profile. Generated identifiers and results stay in `private/fci-<prefix>/`.
