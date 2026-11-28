@@ -36,7 +36,7 @@ Compared with the on-premises data gateway, this option needs no gateway servers
 ## Lab upgrades, ranked by the confidence they add
 
 1. **Simulated datacenter with the customer's gateway choice.** Add a separate VNet that plays the customer site and move the FCI into it.
-   - *VNet data gateway:* connect the site VNet to a gateway VNet with a site-to-site VPN (two Azure VPN gateways, not peering, so that the tunnel, its MTU and its loss are real), with DNS served by the lab domain controller and a firewall rule for the delegated subnet range. Add tests for a tunnel reset during load and a scaled gateway taking new addresses.
+   - *VNet data gateway:* connect the site VNet to a hub and a gateway spoke through routers that stand in for ExpressRoute or a VPN, with DNS served by the lab domain controller and a firewall rule for the delegated subnet range. Add tests for a link outage during load and a scaled gateway taking new addresses. The [ExpressRoute lab design](expressroute-lab-design.md) details this variant.
    - *On-premises data gateway:* install two on-premises data gateway members in a cluster in the site VNet and route all egress through Azure Firewall with only the documented gateway FQDNs and ports, optionally through an explicit proxy. Add tests for the loss of one gateway member, both members down for 10 minutes, a gateway update, and a firewall rule removed during load.
 
    In both cases repeat the baseline, planned move and node-loss tests. This tests the network path that carries every on-premises mirror.
