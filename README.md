@@ -28,7 +28,7 @@ What a production design on an FCI has to plan for:
 - **Gateway capacity.** Each VNet data gateway member consumes 4 CU; size the Fabric capacity for the gateway plus the analytical queries.
 - **Connection encryption.** With the instance's self-signed certificate, encrypted connections failed and the lab mirrored over an unencrypted private link. Install a certificate from a trusted CA on both nodes and use encryption.
 
-The lab ran on Azure VMs with a VNet data gateway. [Carrying the FCI result on-premises](labs/fci/on-premises-validation.md) lists what an on-premises installation adds (on-premises data gateway, firewall and proxy, multi-subnet DNS, enterprise TLS, schema changes, patching) and the lab upgrades and pilot criteria that cover it.
+The lab ran on Azure VMs with a VNet data gateway. [Carrying the FCI result on-premises](labs/fci/on-premises-validation.md) lists what an on-premises installation adds (gateway path over ExpressRoute, VPN or the on-premises data gateway, firewall and proxy, multi-subnet DNS, enterprise TLS, schema changes, patching) and the lab upgrades and pilot criteria that cover it.
 
 ## Labs
 
