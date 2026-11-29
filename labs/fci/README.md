@@ -3,7 +3,7 @@
 This lab covers a two-node SQL Server 2022 Failover Cluster Instance (FCI) in a single site and two ways to replicate it into Fabric:
 
 - **Native SQL Server mirroring through a VNet data gateway.** Microsoft documents FCIs as unsupported for this connector. The lab tested it anyway, including a planned role move and an abrupt node loss. See the [native mirroring results](native-mirror-results.md) and, for an on-premises FCI, [on-premises validation](on-premises-validation.md), the [nested lab design](nested-lab-design.md) and [results](../nested/results.md) for on-premises-like servers with SQL Server 2022 and 2025, and the [ExpressRoute lab design](expressroute-lab-design.md) for the network path.
-- **Open Mirroring with an external CDC publisher.** This path is supported for any source that can write the landing-zone format. See [partner compatibility](partner-compatibility.md) for commercial publishers and [publisher requirements](publisher-requirements.md) for an enterprise-grade open-source publisher.
+- **Open Mirroring with an external CDC publisher.** This path is supported for any source that can write the landing-zone format. See [partner compatibility](partner-compatibility.md) for commercial publishers, [publisher requirements](publisher-requirements.md) for an enterprise-grade open-source publisher, and the [Rust publisher](publisher-rs/README.md) with its [test results](publisher-results.md).
 
 The [topology comparison](../../docs/mirroring-topologies.md) is background reading. Availability Group deployments and cross-site disaster recovery are outside the scope of this lab.
 
@@ -42,6 +42,10 @@ Guest configuration runs through Azure managed Run Command (`Invoke-FciGuest.ps1
 1. Run `.\labs\fci\New-FciMirror.ps1 -Prefix <prefix>` to create an Open Mirroring item in a separate workspace on the capacity. In **Fabric > FCI lab workspace > FciOrders**, copy the landing zone URL and grant the publisher identity write access.
 2. Follow the [publisher instructions](publisher/README.md) to publish the initial snapshot and persist its CDC boundary with the synthetic workload paused. Start mirroring once the initial landing files are ready, and verify `dbo.Orders` is queryable through the SQL analytics endpoint. The publisher needs a host with HTTPS egress to OneLake.
 
+The [Rust publisher](publisher-rs/README.md) replaces the prototype for the tests. `.\labs\fci\New-FciPublisher.ps1 -Prefix <prefix>` creates the Open Mirroring item `FciPublisher`, grants the domain controller's managed identity, creates its SQL login and installs the publisher as a scheduled task on the domain controller. The publisher loads both tables while the workload runs. The tests and their results are in [publisher results](publisher-results.md).
+
+![Rust CDC publisher architecture](../../docs/fci-publisher.svg)
+
 ## Verify recovery with mirroring enabled
 
 Use a distinct starting order ID for each run. The `Workload` phase commits paced inserts, updates and deletes through the virtual name and logs every operation, with its commit time and physical node, in `dbo.LoadEvents`. Each operation keeps its GUID across retries, so an acknowledgement lost during failover cannot apply the same change twice.
@@ -62,6 +66,7 @@ A brief interruption is expected; success means automatic recovery with the orig
 | FCI installation | SQL Server 2022 Developer FCI installed on both nodes from Marketplace image media; role moves verified |
 | Native mirroring through the VNet data gateway | `Running` with `dbo.Orders` and `dbo.LoadEvents`. Survived a planned move (14.1 s client outage) and an abrupt node loss (24.8 s) without reseed; exact source and Fabric parity. Details in the [results](native-mirror-results.md) |
 | Open Mirroring item | Created with the SQL analytics endpoint in `Success`; the prototype publisher passed local tests only |
+| Rust CDC publisher | Loaded 21 million rows while writers ran, then kept the same Open Mirroring item through planned moves, node loss, process kills at every publication step, a OneLake outage, a second instance, DDL, a CDC retention gap, a stopped capture job and a revoked workspace role, with exact parity after each test. Details in the [publisher results](publisher-results.md) |
 | Stress on the smallest sizes | Same mirror through sustained load up to 213 transactions/s, repeated moves, node loss, a saturated shared disk and a 60-million-row CDC cleanup. Details in the [stress results](../stress/stress-results.md) |
 | On-premises-like servers | SQL Server 2022 and 2025 FCIs on nested Hyper-V guests, no load balancer, iSCSI SAN, on-premises data gateway cluster: same mirrors through failovers, storage and SAN loss and gateway member loss. Details in the [nested results](../nested/results.md) |
 

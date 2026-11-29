@@ -4,6 +4,10 @@ This Windows publisher reads CDC for only `dbo.Orders` and writes to an existing
 Open mirrored database. It neither creates resources nor starts Fabric mirroring.
 Use a dedicated synthetic source and one publisher/checkpoint per destination.
 
+This Python prototype was the first stage of the [Rust publisher](../publisher-rs/README.md), which loads tables
+while writers run, publishes every CDC-enabled table and was tested under failures in the FCI lab
+([results](../publisher-results.md)).
+
 ## Requirements
 
 - Python 3.11+ (locally tested on Windows with 3.13), `pyodbc`, and `pyarrow`.
