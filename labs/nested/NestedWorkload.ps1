@@ -9,7 +9,7 @@ $loop = {
     $b = [System.Data.SqlClient.SqlConnectionStringBuilder]::new(
         'Initial Catalog=FciMirrorLab;Integrated Security=True;Encrypt=True;Connect Timeout=4;Pooling=False')
     $b['Data Source'] = "tcp:$Server"
-    $transient = -2, 20, 53, 64, 121, 233, 258, 1205, 4060, 10053, 10054, 10060, 11001, 40613
+    $transient = -2, 0, 20, 53, 64, 121, 233, 258, 596, 823, 824, 922, 926, 942, 945, 1205, 3313, 3314, 3414, 4060, 9001, 10053, 10054, 10060, 11001, 40613
     $connection = [System.Data.SqlClient.SqlConnection]::new($b.ConnectionString)
     $connection.Open()
     $cmd = $connection.CreateCommand()
@@ -46,7 +46,7 @@ $loop = {
                     $cause = $_.Exception.GetBaseException()
                     if ($cause -isnot [System.Data.SqlClient.SqlException] -and $cause -isnot [ComponentModel.Win32Exception] -and
                         $cause -isnot [InvalidOperationException]) { throw }
-                    if ($cause -is [System.Data.SqlClient.SqlException] -and $cause.Number -notin $transient) { throw }
+                    if ($cause -is [System.Data.SqlClient.SqlException] -and $cause.Number -notin $transient -and $cause.Class -lt 20) { throw }
                     if (!$outage) { $outage = [Diagnostics.Stopwatch]::StartNew(); $outageStart = [DateTime]::UtcNow }
                     if ($outage.Elapsed.TotalSeconds -gt 900) { throw "Source unavailable for 900 s: $($cause.Message)" }
                     $retries++

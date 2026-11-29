@@ -2,7 +2,7 @@
 
 This lab covers a two-node SQL Server 2022 Failover Cluster Instance (FCI) in a single site and two ways to replicate it into Fabric:
 
-- **Native SQL Server mirroring through a VNet data gateway.** Microsoft documents FCIs as unsupported for this connector. The lab tested it anyway, including a planned role move and an abrupt node loss. See the [native mirroring results](native-mirror-results.md) and, for an on-premises FCI, [on-premises validation](on-premises-validation.md), the [nested lab design](nested-lab-design.md) for on-premises-like servers and the [ExpressRoute lab design](expressroute-lab-design.md) for the network path.
+- **Native SQL Server mirroring through a VNet data gateway.** Microsoft documents FCIs as unsupported for this connector. The lab tested it anyway, including a planned role move and an abrupt node loss. See the [native mirroring results](native-mirror-results.md) and, for an on-premises FCI, [on-premises validation](on-premises-validation.md), the [nested lab design](nested-lab-design.md) and [results](../nested/results.md) for on-premises-like servers with SQL Server 2022 and 2025, and the [ExpressRoute lab design](expressroute-lab-design.md) for the network path.
 - **Open Mirroring with an external CDC publisher.** This path is supported for any source that can write the landing-zone format. See [partner compatibility](partner-compatibility.md) for commercial publishers and [publisher requirements](publisher-requirements.md) for an enterprise-grade open-source publisher.
 
 The [topology comparison](../../docs/mirroring-topologies.md) is background reading. Availability Group deployments and cross-site disaster recovery are outside the scope of this lab.

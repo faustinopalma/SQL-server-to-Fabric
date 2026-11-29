@@ -2,6 +2,8 @@
 
 This design rebuilds the FCI lab so that the servers resemble a customer's on-premises installation as closely as a lab allows. The network stays simple; the effort goes into the cluster, the SQL Server instances and their operations. It complements [on-premises validation](on-premises-validation.md), and the [ExpressRoute lab design](expressroute-lab-design.md) remains the variant for the network path.
 
+Status: built and tested. The build is in [labs/nested](../nested/README.md) and the outcome of each test in the [nested lab results](../nested/results.md); both FCIs stayed mirrored through every test that ran.
+
 ![Nested Hyper-V lab with two FCIs](../../docs/fci-nested-lab.svg)
 
 ## The address of the instance
@@ -25,7 +27,7 @@ Microsoft doesn't publish why it lists the FCI as [unsupported](https://learn.mi
 
 What nesting changes: disk and network latency come from two virtualization layers, so failover and freshness timings are indicative only, and the host is a single point of failure. Configuration and behavior, which are the goal here, are unaffected.
 
-Hypothesis to verify first: Arc accepts the guests and Fabric accepts mirroring from SQL Server 2025 on them. If Arc refuses, the SQL Server 2025 track moves to a non-Azure host and the SQL Server 2022 track continues unchanged.
+Hypothesis to verify first: Arc accepts the guests and Fabric accepts mirroring from SQL Server 2025 on them. If Arc refuses, the SQL Server 2025 track moves to a non-Azure host and the SQL Server 2022 track continues unchanged. Verified in the build: Arc onboarded both nodes and the SQL Server 2025 mirror replicated.
 
 ## Topology
 
@@ -54,7 +56,7 @@ Each row is a question for the customer's DBA and server teams. The lab default 
 | Platform | Hypervisor or physical servers, Windows Server version and patch level | Hyper-V, Windows Server 2022, current updates |
 | Cluster | Single or multi-subnet, witness type, number of nodes and instances per cluster | Single subnet, file share witness, two nodes, two instances |
 | Storage | SAN type, multipath policy, LUN layout, TempDB placement | iSCSI with MPIO round robin, separate data and log LUNs, TempDB on local disks |
-| SQL Server | Version, CU, edition, collation, named or default instance, port | 2022 and 2025 at the latest CU, named instances, fixed port, SQL Server Browser off |
+| SQL Server | Version, CU, edition, collation, named or default instance, port | 2022 and 2025 at the latest CU, named instances, fixed port, SQL Server Browser on (the cluster resource of a named FCI needs it) |
 | Accounts | Service accounts or gMSAs, SQL Server Agent job owners | gMSAs; CDC jobs owned by `sa` |
 | Authentication | Windows-only or mixed mode, password policy for SQL logins | Mixed mode, SQL login for Fabric with the domain password policy |
 | Encryption | Forced encryption, certificate issuer, TLS versions allowed | Forced encryption with an AD CS certificate for each network name, TLS 1.2 only |
@@ -80,7 +82,7 @@ Every test runs under the [stress](../stress/README.md) workload at a rate the n
 | 6 | DDL release on a mirrored table; two-hour open transaction; log backups; CDC job owner disabled on FCI 2022 | 2022 stops the table until CDC is re-enabled; 2025 reseeds the table; log growth and recovery |
 | 7 | One gateway member stopped; both members stopped for 10 minutes; egress to OneLake blocked for the SQL Server 2025 nodes | Failover between members; catch-up time; behavior of the change feed while it can't publish |
 
-Tests 3 and 5 decide what to ask of the customer: test 3 shows whether both nodes' identities need Fabric permissions before a SQL Server 2025 FCI goes live, and test 5 shows whether the enterprise certificate works end to end.
+Tests 3 and 5 decide what to ask of the customer: test 3 shows whether both nodes' identities need Fabric permissions before a SQL Server 2025 FCI goes live, and test 5 shows whether the enterprise certificate works end to end. The [results](../nested/results.md) report what each test found, including how the SQL Server 2025 identity behaves at failover.
 
 ## Build plan
 
