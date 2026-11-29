@@ -184,6 +184,11 @@ impl Worker {
     }
 
     fn step(&mut self) -> Result<Next> {
+        if !self.sh.lock_ok.load(Ordering::SeqCst) {
+            // Another process may advance the table while this one waits; reload state after the lock returns.
+            self.state = None;
+            return Ok(Next::Blocked);
+        }
         if self.sql.is_none() {
             let s = Sql::connect(&self.sh.cfg)?;
             let node = sql::physical_node(&s)?;
@@ -207,9 +212,6 @@ impl Worker {
                 "captured columns or keys changed since the table was seeded (was {}, now {meta_sig}); run reload",
                 st.signature
             )));
-        }
-        if !self.sh.lock_ok.load(Ordering::SeqCst) {
-            return Ok(Next::Blocked);
         }
         if st.pending.is_some() {
             self.recover_pending()?;
