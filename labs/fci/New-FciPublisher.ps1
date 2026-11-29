@@ -55,7 +55,9 @@ if (!$UpdateOnly) {
         $mirror | ConvertTo-Json -Depth 8 | Set-Content $mirrorFile
     }
     $mirrorUri = "$base/workspaces/$($workspace.id)/mirroredDatabases/$($mirror.id)"
-    $state = (Invoke-RestMethod "$mirrorUri/getMirroringStatus" -Method Post -Headers $headers).status
+    $deadline = [DateTime]::UtcNow.AddMinutes(5)
+    while (($state = (Invoke-RestMethod "$mirrorUri/getMirroringStatus" -Method Post -Headers $headers).status) -eq 'Initializing' -and
+           [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 10 }
     if ($state -notin 'Running','Starting') {
         $null = Invoke-RestMethod "$mirrorUri/startMirroring" -Method Post -Headers $headers
     }

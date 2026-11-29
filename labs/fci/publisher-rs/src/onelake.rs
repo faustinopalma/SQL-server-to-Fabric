@@ -222,7 +222,8 @@ impl OneLake {
             }
             pos += chunk.len();
         }
-        let r = self.send(Method::PATCH, path, &format!("?action=flush&position={pos}&close=true"), &ph, Vec::new())?;
+        // Properties are set at create time; OneLake rejects x-ms-properties on flush (UnsupportedHeader).
+        let r = self.send(Method::PATCH, path, &format!("?action=flush&position={pos}&close=true"), &[], Vec::new())?;
         if r.status().as_u16() != 200 {
             return Err(Self::fail("PATCH flush", path, r));
         }

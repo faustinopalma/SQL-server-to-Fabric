@@ -366,6 +366,7 @@ goto loop
         & "$dir\cdc-publisher.exe" --version
         & "$dir\cdc-publisher.exe" -c "$dir\publisher.toml" check 2>&1 | Out-String
     }
+    CdcCleanup {
         $server = "$($Config.sqlName).$($Config.domain)"
         $sql = [System.Data.SqlClient.SqlConnection]::new(
             "Server=tcp:${server},1433;Database=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
