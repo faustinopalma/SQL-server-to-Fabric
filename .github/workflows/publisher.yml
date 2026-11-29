@@ -1,0 +1,54 @@
+name: publisher
+
+on:
+  push:
+    paths:
+      - "labs/fci/publisher-rs/**"
+      - ".github/workflows/publisher.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: labs/fci/publisher-rs
+
+jobs:
+  test-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y unixodbc-dev libssl-dev
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: labs/fci/publisher-rs
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: labs/fci/publisher-rs
+      - run: cargo test
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cdc-publisher-windows-x64
+          path: labs/fci/publisher-rs/target/release/cdc-publisher.exe
+      - name: Publish prerelease asset
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view publisher-latest *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create publisher-latest --prerelease --title "cdc-publisher (latest main build)" --notes "Windows x64 build of labs/fci/publisher-rs from the latest commit on main."
+          }
+          gh release upload publisher-latest target/release/cdc-publisher.exe --clobber

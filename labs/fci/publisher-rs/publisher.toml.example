@@ -1,0 +1,32 @@
+# cdc-publisher configuration. Copy to publisher.toml and fill in the placeholders.
+
+[source]
+# FCI virtual network name (or AG listener). The publisher follows the instance across nodes.
+server = "fmfci-sql"
+database = "FciMirrorLab"
+driver = "ODBC Driver 18 for SQL Server"
+authentication = "windows"          # windows | sql (password in PUBLISHER_SQL_PASSWORD)
+encrypt = true
+trust_server_certificate = true     # lab certificate; use false with a trusted certificate
+multi_subnet_failover = true
+login_timeout_s = 15
+query_timeout_s = 120
+
+[target]
+# Landing zone URL of the Open Mirroring item, as shown in the Fabric portal. Can be overridden by PUBLISHER_LANDING_ZONE.
+landing_zone = "https://onelake.dfs.fabric.microsoft.com/<workspace-id>/<item-id>/Files/LandingZone"
+auth = "msi"                        # msi (managed identity) | cli (az login) | env (ONELAKE_ACCESS_TOKEN)
+partner_name = "cdc-publisher-lab"
+http_timeout_s = 120
+
+[publisher]
+state_dir = "state"
+log_file = "logs/publisher.jsonl"
+tables = ["dbo.Orders", "dbo.LoadEvents"]   # or ["*"] for every CDC-enabled table
+batch_window_ms = 2000
+max_rows_per_file = 100000
+snapshot_chunk_rows = 500000
+insert_marker = "auto"              # auto: 0 for inserts after the snapshot | upsert: always 4
+fetch_rows = 10000
+on_ddl = "stop"                     # stop | continue
+reconcile_margin_s = 5
