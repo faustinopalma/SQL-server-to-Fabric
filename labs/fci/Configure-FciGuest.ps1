@@ -295,7 +295,77 @@ SELECT CONVERT(sysname, SERVERPROPERTY('ServerName')) AS ServerName,
             $table | Format-List | Out-String
         } finally { $sql.Dispose() }
     }
-    CdcCleanup {
+    PublisherGrant {
+        # Least-privilege login for the CDC publisher, which runs as SYSTEM on the DC (the computer account).
+        $server = "$($Config.sqlName).$($Config.domain)"
+        $sql = [System.Data.SqlClient.SqlConnection]::new(
+            "Server=tcp:${server},1433;Database=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+        try {
+            $sql.Open()
+            $cmd = $sql.CreateCommand()
+            $cmd.CommandText = @'
+DECLARE @Name nvarchar(258) = QUOTENAME(@LoginName);
+DECLARE @Sql nvarchar(max);
+IF SUSER_ID(@LoginName) IS NULL
+BEGIN
+    SET @Sql = N'CREATE LOGIN ' + @Name + N' FROM WINDOWS';
+    EXEC (@Sql);
+END;
+IF USER_ID(@LoginName) IS NULL
+BEGIN
+    SET @Sql = N'CREATE USER ' + @Name + N' FOR LOGIN ' + @Name;
+    EXEC (@Sql);
+END;
+IF IS_ROLEMEMBER(N'db_datareader', @LoginName) <> 1 BEGIN SET @Sql = N'ALTER ROLE db_datareader ADD MEMBER ' + @Name; EXEC (@Sql); END;
+IF IS_ROLEMEMBER(N'OrdersCdcReaders', @LoginName) <> 1 BEGIN SET @Sql = N'ALTER ROLE OrdersCdcReaders ADD MEMBER ' + @Name; EXEC (@Sql); END;
+SET @Sql = N'GRANT SELECT ON SCHEMA::cdc TO ' + @Name + N'; GRANT VIEW DATABASE STATE TO ' + @Name;
+EXEC (@Sql);
+SELECT p.name, p.type_desc, STRING_AGG(r.name, N',') AS roles
+FROM sys.database_principals AS p
+LEFT JOIN sys.database_role_members AS m ON m.member_principal_id = p.principal_id
+LEFT JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+WHERE p.name = @LoginName GROUP BY p.name, p.type_desc;
+'@
+            [void]$cmd.Parameters.AddWithValue('@LoginName', "$netbios\$($Config.dc.ToUpperInvariant())`$")
+            $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
+            $table | Format-List | Out-String
+        } finally { $sql.Dispose() }
+    }
+    PublisherInstall {
+        # ODBC Driver 18 (its installer bundles the VC++ runtime), the publisher binary, its configuration and a
+        # SYSTEM scheduled task that restarts the process whenever it exits, like service recovery.
+        $dir = 'C:\CdcPublisher'
+        $task = 'CdcPublisher'
+        [void](New-Item "$dir\logs" -ItemType Directory -Force)
+        $null = icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F'
+        if (!(Get-OdbcDriver -Name 'ODBC Driver 18 for SQL Server' -Platform '64-bit' -ErrorAction SilentlyContinue)) {
+            $msi = "$env:TEMP\msodbcsql18.msi"
+            Invoke-WebRequest $Config.odbcUrl -OutFile $msi -UseBasicParsing
+            $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart IACCEPTMSODBCSQLLICENSETERMS=YES" -Wait -PassThru
+            if ($p.ExitCode -notin 0, 3010) { throw "ODBC Driver 18 setup failed with exit code $($p.ExitCode)." }
+        }
+        if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $task }
+        Get-Process cdc-publisher -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Seconds 2
+        Invoke-WebRequest $Config.publisherUrl -OutFile "$dir\cdc-publisher.exe" -UseBasicParsing
+        Set-Content "$dir\publisher.toml" $Config.publisherToml -Encoding UTF8
+        # Exit code 3 means every remaining table stopped on a fatal condition; retry slowly until an operator acts.
+        Set-Content "$dir\run-publisher.cmd" -Encoding ASCII -Value @'
+@echo off
+cd /d C:\CdcPublisher
+:loop
+cdc-publisher.exe -c publisher.toml run >nul 2>>logs\stderr.log
+if errorlevel 3 (timeout /t 300 /nobreak >nul) else (timeout /t 10 /nobreak >nul)
+goto loop
+'@
+        $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$dir\run-publisher.cmd`"" -WorkingDirectory $dir
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+        $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        $null = Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -Principal $principal `
+            -Trigger (New-ScheduledTaskTrigger -AtStartup) -Force
+        & "$dir\cdc-publisher.exe" --version
+        & "$dir\cdc-publisher.exe" -c "$dir\publisher.toml" check 2>&1 | Out-String
+    }
         $server = "$($Config.sqlName).$($Config.domain)"
         $sql = [System.Data.SqlClient.SqlConnection]::new(
             "Server=tcp:${server},1433;Database=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Prefix,
-    [Parameter(Mandatory)][ValidateSet('Domain','Accounts','Join','Cluster','Witness','ShareMedia','CopyMedia','Install','AddNode','Endpoint','Initialize','Firewall','Status','Workload','Exercise','Move','Diagnose','StressSetup','Stress','CdcCleanup')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Domain','Accounts','Join','Cluster','Witness','ShareMedia','CopyMedia','Install','AddNode','Endpoint','Initialize','Firewall','Status','Workload','Exercise','Move','Diagnose','StressSetup','Stress','CdcCleanup','PublisherGrant','PublisherInstall')][string]$Phase,
     [Parameter(Mandatory)][ValidateSet('DC','Node1','Node2','Media')][string]$HostRole,
     [switch]$DomainUser,
     [ValidateRange(100,2147483600)][int]$FirstOrderId = 100,
@@ -17,7 +17,9 @@ param(
     [int]$LargeFrom = 0,
     [int]$LargeTo = 0,
     # CdcCleanup phase: change rows newer than this many minutes are kept.
-    [ValidateRange(5,4320)][int]$KeepMinutes = 60
+    [ValidateRange(5,4320)][int]$KeepMinutes = 60,
+    # PublisherInstall phase: Windows build of labs/fci/publisher-rs published by the CI workflow.
+    [string]$PublisherUrl = 'https://github.com/faustinopalma/SQL-server-to-Fabric/releases/download/publisher-latest/cdc-publisher.exe'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -77,6 +79,16 @@ if ($Phase -in 'StressSetup','Stress') {
     $config | Add-Member -NotePropertyName largeAtSeconds -NotePropertyValue $LargeAtSeconds
     $config | Add-Member -NotePropertyName largeFrom -NotePropertyValue $LargeFrom
     $config | Add-Member -NotePropertyName largeTo -NotePropertyValue $LargeTo
+}
+if ($Phase -eq 'PublisherInstall') {
+    $publisherMirror = Get-Content -Raw (Join-Path $private 'publisher-mirror.json') | ConvertFrom-Json
+    $landing = "https://onelake.dfs.fabric.microsoft.com/$($publisherMirror.workspaceId)/$($publisherMirror.id)/Files/LandingZone"
+    $toml = (Get-Content -Raw (Join-Path $PSScriptRoot 'publisher-rs\publisher.toml.example')) `
+        -replace '(?m)^server = .*$', "server = `"$($config.sqlName).$($config.domain)`"" `
+        -replace '(?m)^landing_zone = .*$', "landing_zone = `"$landing`""
+    $config | Add-Member -NotePropertyName publisherToml -NotePropertyValue $toml
+    $config | Add-Member -NotePropertyName publisherUrl -NotePropertyValue $PublisherUrl
+    $config | Add-Member -NotePropertyName odbcUrl -NotePropertyValue 'https://go.microsoft.com/fwlink/?linkid=2378279'
 }
 if ($Phase -eq 'CdcCleanup') {
     $config | Add-Member -NotePropertyName cdcCleanupSql -NotePropertyValue (Get-Content -Raw (Join-Path (Split-Path $PSScriptRoot) 'stress\cdc-cleanup.sql'))
