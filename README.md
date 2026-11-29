@@ -2,9 +2,15 @@
 
 These labs replicate SQL Server 2022 and SQL Server 2025 into Microsoft Fabric with native SQL Server mirroring, through a Fabric VNet data gateway or an on-premises data gateway, and measure how quickly committed transactions become available for analytics. The focus is a two-node SQL Server failover cluster instance (FCI), a configuration that the [Fabric mirroring limitations](https://learn.microsoft.com/en-us/fabric/mirroring/sql-server-limitations) list as unsupported.
 
+![Five labs with the same workload: standalone baseline, FCI on Azure VMs, availability group, stress on the smallest sizes, and on-premises-like FCIs on nested Hyper-V](docs/labs-overview.svg)
+
 ## Key result: mirroring worked on the FCI throughout every test
 
 In every FCI test, under light and heavy load, through planned role moves, abrupt node losses and resource exhaustion, the Fabric mirror stayed `Running`, was never reseeded, and the run ended with exact parity between SQL Server and Fabric (row counts, ID sums and amount sums).
+
+![Fault coverage on the FCI across the labs: every fault ended with the same mirror, no reseed and exact parity](docs/fci-test-coverage.svg)
+
+The amber markers show where the mirror held but data waited or replication needed a manual restart: the saturated shared disk, the outage of every gateway member with SQL Server 2022, and the resume after a capacity pause. The table links each test to its results.
 
 | FCI test | Load | Client write outage | Results |
 |---|---|---|---|
@@ -30,7 +36,7 @@ What a production design on an FCI has to plan for:
 - **Support.** The configuration remains outside Microsoft's support statement; a production decision needs a written position from Microsoft.
 - **Shared-disk I/O.** Fabric reads the CDC change tables by key. With the default three-day CDC retention those tables grew to 60 million rows, and the uncached shared disk saturated. Keep CDC retention short and size the shared disk for these reads plus the log writes.
 - **Gateway capacity.** Each VNet data gateway member consumes 4 CU; size the Fabric capacity for the gateway plus the analytical queries.
-- **Connection encryption.** With the instance's self-signed certificate, encrypted connections failed and the lab mirrored over an unencrypted private link. Install a certificate from a trusted CA on both nodes and use encryption.
+- **Connection encryption.** On the Azure VM labs, with the instance's self-signed certificate, encrypted connections failed and the labs mirrored over an unencrypted private link. The nested lab gave each FCI network name a certificate from the domain CA, the gateway members trusted that root, and both mirrors ran encrypted with certificate validation. Install such a certificate on both nodes and use encryption.
 - **Gateway and capacity monitoring.** With SQL Server 2022, replication stops while every gateway member is down and the mirror status still shows `Running`; after a capacity pause the mirrors needed a manual restart. Run at least two gateway members and alert on `lastSyncDateTime` falling behind.
 - **SQL Server 2025 identity.** Arc doesn't configure the managed identity on an FCI; the [nested results](labs/nested/results.md#sql-server-2025-identity-on-an-fci) describe the manual setup on each node.
 
@@ -46,7 +52,41 @@ The FCI, AG and stress labs ran on Azure VMs with a VNet data gateway. [Carrying
 | Stress | FCI and AG on the smallest instances | Heavy write load, repeated failovers, node loss and gateway scaling on both topologies | [Stress tests](labs/stress/README.md), [stress results](labs/stress/stress-results.md) |
 | Nested | SQL Server 2022 and 2025 FCIs on Hyper-V guests in one Azure VM, with iSCSI SAN, domain, on-premises data gateway cluster and Azure Arc | On-premises-like servers: failovers without a load balancer, storage and SAN loss, gateway member loss, SQL Server 2025 identity on an FCI | [Nested lab](labs/nested/README.md), [nested results](labs/nested/results.md), [design](labs/fci/nested-lab-design.md) |
 
-The [topology comparison](docs/mirroring-topologies.md) summarizes the three topologies side by side.
+The [topology comparison](docs/mirroring-topologies.md) summarizes the standalone, FCI, AG and nested topologies side by side, and [AG and FCI compared](docs/ag-vs-fci.md) explains how the two high-availability designs differ for CDC and mirroring.
+
+## Lab architectures
+
+### FCI on Azure VMs
+
+![Native Fabric mirroring from a SQL Server 2022 FCI through a VNet data gateway](docs/fci-native-mirror.svg)
+
+Two nodes share an Azure shared disk, and an internal load balancer gives the instance a fixed address. The VNet data gateway connects to that address, so after a role move Fabric reconnects to the same endpoint and resumes from its CDC position. Details: [FCI lab](labs/fci/README.md), [results](labs/fci/native-mirror-results.md).
+
+### Availability group for comparison
+
+![Native Fabric mirroring from a SQL Server 2022 availability group through a VNet data gateway](docs/ag-native-mirror.svg)
+
+Two synchronous replicas each hold a copy of the database, and the gateway connects to the listener. CDC capture runs only on the primary: a SQL Agent guard job on each replica keeps the capture and cleanup jobs active only where the database is primary. Details: [AG lab](labs/ag/README.md), [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md).
+
+### Stress on the smallest sizes
+
+![Throughput, CDC capture lag and log use when the primary VM is powered off under load, FCI and AG](docs/stress-node-loss.svg)
+
+The FCI and AG labs were rebuilt on `Standard_D2s_v5` nodes, a P15 disk and an F2 capacity, and driven at up to 213 transactions/s through failovers and node losses. Details: [stress tests](labs/stress/README.md), [results](labs/stress/stress-results.md).
+
+### On-premises-like FCIs on nested Hyper-V
+
+![Nested Hyper-V lab with a domain controller, an iSCSI SAN, a two-node cluster running a SQL Server 2022 FCI and a SQL Server 2025 FCI, and an on-premises data gateway cluster](docs/fci-nested-lab.svg)
+
+The guests have no Azure agent, so Azure Arc and SQL Server treat them as on-premises machines. Each FCI address moves between the nodes by ARP without a load balancer, the shared disks come from an iSCSI target over two paths, and an on-premises data gateway cluster connects Fabric to both instances. Details: [nested lab](labs/nested/README.md), [results](labs/nested/results.md).
+
+![SQL Server 2022 sends changes through the gateway; SQL Server 2025 publishes them to OneLake with the Arc identity of the owner node](docs/sql2022-vs-sql2025-data-path.svg)
+
+The two versions reach Fabric by different paths. With SQL Server 2022 the gateway carries every change, so an outage of all gateway members stops replication while the mirror still reports `Running`. SQL Server 2025 publishes its change feed to the OneLake landing zone itself and kept publishing during the same outage.
+
+![SQL Server 2025 FCI: the cluster restores the identity configuration on the new owner, and SQL Server publishes with the new owner's Arc identity](docs/fci-sql2025-identity.svg)
+
+Arc doesn't configure the managed identity on an FCI. The lab set it in the registry on each node; after a failover SQL Server published with the identity of the new owner. Details: [SQL Server 2025 identity on an FCI](labs/nested/results.md#sql-server-2025-identity-on-an-fci).
 
 ## Standalone lab
 

@@ -1,12 +1,15 @@
-# SQL Server to Fabric: three lab topologies
+# SQL Server to Fabric: lab topologies
 
-The [FCI lab](../labs/fci/README.md) and the [AG lab](../labs/ag/README.md) test native mirroring through failovers with the same workload and tools; [AG and FCI compared](ag-vs-fci.md) explains the differences. The standalone lab remains the latency baseline.
+The [FCI lab](../labs/fci/README.md) and the [AG lab](../labs/ag/README.md) test native mirroring through failovers with the same workload and tools; [AG and FCI compared](ag-vs-fci.md) explains the differences. The [stress tests](../labs/stress/README.md) repeat them on the smallest sizes under heavy load, and the [nested lab](../labs/nested/README.md) runs SQL Server 2022 and SQL Server 2025 FCIs on on-premises-like servers. The standalone lab remains the latency baseline.
+
+![Five labs with the same workload](labs-overview.svg)
 
 | Topology | Replication path | Failover test |
 |---|---|---|
 | [Standalone SQL Server 2022 VM](../README.md) | Native Fabric Mirroring over a VNet data gateway | Latency baseline without source failover. See the [measured results](../RESULTS.md). |
 | [Always On availability group (AG)](../labs/ag/README.md) | Native Fabric Mirroring connects to the primary through the AG listener over a VNet data gateway (supported) | Tested: the same mirror survived a planned failover and an abrupt loss of the primary without reseed and with exact parity. After the node loss, CDC capture waited for the lost synchronous replica until it was switched to asynchronous commit. See the [AG results](../labs/ag/native-mirror-results.md). |
 | [SQL Server failover cluster instance (FCI)](../labs/fci/README.md) | Native Fabric Mirroring over a VNet data gateway (documented as unsupported, tested in the lab), or an external publisher that reads CDC through the FCI virtual name and writes to Fabric Open Mirroring | Native path tested: the same mirror survived a planned move and an abrupt node loss without reseed and with exact parity. See the [FCI results](../labs/fci/native-mirror-results.md). |
+| [Nested FCIs on Hyper-V guests](../labs/nested/README.md) | SQL Server 2022: native mirroring with CDC through an on-premises data gateway cluster. SQL Server 2025: change feed published to OneLake with the Arc identity of the owner node; the gateway carries the control connection | Tested: planned moves, node power-off, network loss, storage path and SAN loss, gateway member loss and node identities without a workspace role, all without reseed and with exact parity. See the [nested results](../labs/nested/results.md). |
 
 ## Availability group: the listener and CDC must both follow the primary
 
@@ -20,6 +23,12 @@ An FCI moves one SQL Server instance between WSFC nodes. The instance uses the s
 
 - **Native mirroring through a VNet data gateway, outside the support statement.** The gateway connects to the load balancer IP that follows the owner node. In the lab, one mirrored database stayed `Running` through a planned move (14.1 s client outage) and an abrupt node loss (24.8 s); each failover delayed delivery by about one batch cycle, with no reseed and exact parity. A production decision needs Microsoft's position on support; see the [FCI results](../labs/fci/native-mirror-results.md).
 - **Open Mirroring.** A publisher reads the SQL Server CDC changes and writes batches to Fabric. The publisher manages reconnect, the CDC checkpoint and ordered file delivery, and must be built or bought to enterprise standards.
+
+The [nested lab](../labs/nested/results.md) tested the native path on on-premises-like servers. Without a load balancer, each FCI address moves to the new owner by ARP, and an on-premises data gateway cluster connects to the FCI network name. Both mirrors held through every failover, storage and gateway fault. With SQL Server 2022, an outage of every gateway member froze replication while the mirror still reported `Running`; SQL Server 2025 kept publishing to OneLake during the same outage, because it writes the changes to the landing zone itself.
+
+![SQL Server 2022 sends changes through the gateway; SQL Server 2025 publishes them to OneLake itself](sql2022-vs-sql2025-data-path.svg)
+
+After an unplanned pause of the Fabric capacity, both nested mirrors needed **Start replication** on the mirrored database.
 
 For either path, keep the Fabric item enabled during failover tests. Verify the FCI's physical owner changes, SQL writes recover through the existing virtual name, and the same Fabric table converges without a reload. For Open Mirroring, also test restarting the publisher with a staged batch after upload and before checkpoint advancement.
 

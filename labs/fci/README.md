@@ -62,6 +62,8 @@ A brief interruption is expected; success means automatic recovery with the orig
 | FCI installation | SQL Server 2022 Developer FCI installed on both nodes from Marketplace image media; role moves verified |
 | Native mirroring through the VNet data gateway | `Running` with `dbo.Orders` and `dbo.LoadEvents`. Survived a planned move (14.1 s client outage) and an abrupt node loss (24.8 s) without reseed; exact source and Fabric parity. Details in the [results](native-mirror-results.md) |
 | Open Mirroring item | Created with the SQL analytics endpoint in `Success`; the prototype publisher passed local tests only |
+| Stress on the smallest sizes | Same mirror through sustained load up to 213 transactions/s, repeated moves, node loss, a saturated shared disk and a 60-million-row CDC cleanup. Details in the [stress results](../stress/stress-results.md) |
+| On-premises-like servers | SQL Server 2022 and 2025 FCIs on nested Hyper-V guests, no load balancer, iSCSI SAN, on-premises data gateway cluster: same mirrors through failovers, storage and SAN loss and gateway member loss. Details in the [nested results](../nested/results.md) |
 
 ## Shut down
 

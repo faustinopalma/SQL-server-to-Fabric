@@ -82,7 +82,7 @@ az vm deallocate -g fmnst-rg -n fmnst-host
 az resource invoke-action --action suspend --ids <capacity resource id>
 ```
 
-The guests stop with the host and start again with it; the cluster, the gateway and both mirrors resume without intervention.
+The guests stop with the host and start again with it, and the cluster and the gateway members come back without intervention. After the capacity resumes, both mirrors can report `Running` without replicating: run **Start replication** on each mirrored database (or `startMirroring` through the REST API) and check that `lastSyncDateTime` advances, as described in [Capacity pause during test 7](results.md#capacity-pause-during-test-7).
 
 ## Build quirks
 

@@ -2,6 +2,8 @@
 
 This design rebuilds the FCI lab as a customer datacenter connected to Azure through ExpressRoute, with Fabric mirroring through a VNet data gateway in a hub-and-spoke network. It applies the approach in [on-premises validation](on-premises-validation.md) to the ExpressRoute case and runs on ordinary Azure VMs, without nested virtualization. It focuses on the network path; the [nested lab design](nested-lab-design.md) focuses on server configuration and SQL Server 2025.
 
+Status: design only, not built. The nested lab was built instead, because the server configuration mattered more than the network path; its [results](../nested/results.md) include an on-premises data gateway cluster.
+
 ![FCI lab behind an ExpressRoute-like link](../../docs/fci-expressroute-lab.svg)
 
 ## Simulating ExpressRoute
