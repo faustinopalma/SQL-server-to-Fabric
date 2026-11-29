@@ -1,4 +1,5 @@
 mod auth;
+mod capture;
 mod config;
 mod fault;
 mod lock;
@@ -131,6 +132,8 @@ fn check(cfg: &Config) -> Result<i32> {
                     report.insert("capture_instances_error".into(), json!(log::chain(&e)));
                 }
             }
+            // Informational: a stalled capture job does not fail the check, the run loop keeps reporting it.
+            report.insert("capture_job".into(), capture::CaptureWatch::new(cfg.publisher.capture_alert_s).check(&s));
         }
         Err(e) => {
             ok = false;
@@ -317,6 +320,7 @@ fn write_status(sh: &Shared) {
         "pid": std::process::id(),
         "version": VERSION,
         "lock_held": sh.lock_ok.load(Ordering::SeqCst),
+        "capture": sh.capture.lock().unwrap().clone(),
         "tables": tables,
     });
     let _ = state::atomic_write(&sh.cfg.publisher.state_dir.join("status.json"), v.to_string().as_bytes());
@@ -333,6 +337,7 @@ fn run(cfg: Config, once: bool) -> Result<i32> {
         lock_ok: AtomicBool::new(false),
         partner_done: AtomicBool::new(false),
         status: Mutex::new(BTreeMap::new()),
+        capture: Mutex::new(serde_json::Value::Null),
     });
     {
         let s = sh.clone();
@@ -375,10 +380,18 @@ fn run(cfg: Config, once: bool) -> Result<i32> {
         .collect();
     let mut last_lock = Instant::now();
     let mut last_status = Instant::now() - Duration::from_secs(10);
+    let mut watch = capture::CaptureWatch::new(cfg.publisher.capture_alert_s);
+    let mut last_capture = Instant::now() - Duration::from_secs(60);
     while !handles.iter().all(|h| h.is_finished()) {
         if last_lock.elapsed() >= Duration::from_secs(5) {
             keeper.maintain(&cfg, &sh);
             last_lock = Instant::now();
+        }
+        if last_capture.elapsed() >= Duration::from_secs(30) {
+            if let Some(c) = keeper.conn.as_ref() {
+                *sh.capture.lock().unwrap() = watch.check(c);
+            }
+            last_capture = Instant::now();
         }
         if last_status.elapsed() >= Duration::from_secs(5) {
             write_status(&sh);

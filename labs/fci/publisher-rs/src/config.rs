@@ -79,6 +79,8 @@ pub struct Publisher {
     pub reconcile_margin_s: i64,
     #[serde(default = "default_max_backoff")]
     pub max_backoff_s: u64,
+    #[serde(default = "default_capture_alert")]
+    pub capture_alert_s: u64,
 }
 
 impl Default for Publisher {
@@ -106,6 +108,7 @@ fn default_fetch() -> usize { 10_000 }
 fn default_on_ddl() -> String { "stop".into() }
 fn default_reconcile_margin() -> i64 { 5 }
 fn default_max_backoff() -> u64 { 30 }
+fn default_capture_alert() -> u64 { 120 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {

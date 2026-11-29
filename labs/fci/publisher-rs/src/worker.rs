@@ -22,6 +22,7 @@ pub struct Shared {
     pub lock_ok: AtomicBool,
     pub partner_done: AtomicBool,
     pub status: Mutex<BTreeMap<String, Value>>,
+    pub capture: Mutex<Value>,
 }
 
 enum Next {

@@ -386,8 +386,8 @@ goto loop
             [void]$cmd.ExecuteNonQuery()
             $cmd.CommandText = @'
 SELECT ci.capture_instance, CONVERT(char(20), ci.start_lsn, 2) AS min_lsn, CONVERT(char(20), sys.fn_cdc_get_max_lsn(), 2) AS max_lsn,
-       (SELECT COUNT(*) FROM cdc.ddl_history AS d WHERE d.object_id = ci.source_object_id) AS ddl_entries,
-       (SELECT COUNT(*) FROM sys.dm_cdc_log_scan_sessions WHERE start_time > DATEADD(minute, -2, GETDATE())) AS recent_scans
+       (SELECT COUNT(*) FROM cdc.ddl_history AS d WHERE d.object_id = ci.object_id) AS ddl_entries,
+       (SELECT CONVERT(varchar(19), MAX(end_time), 126) FROM sys.dm_cdc_log_scan_sessions) AS last_scan_end
 FROM cdc.change_tables AS ci;
 '@
             $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
