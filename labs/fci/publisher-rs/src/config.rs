@@ -77,6 +77,8 @@ pub struct Publisher {
     pub on_ddl: String,
     #[serde(default = "default_reconcile_margin")]
     pub reconcile_margin_s: i64,
+    #[serde(default = "default_max_backoff")]
+    pub max_backoff_s: u64,
 }
 
 impl Default for Publisher {
@@ -103,6 +105,7 @@ fn default_text() -> usize { 65_536 }
 fn default_fetch() -> usize { 10_000 }
 fn default_on_ddl() -> String { "stop".into() }
 fn default_reconcile_margin() -> i64 { 5 }
+fn default_max_backoff() -> u64 { 30 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {
@@ -147,6 +150,9 @@ impl Config {
         }
         if p.max_rows_per_file == 0 || p.snapshot_chunk_rows == 0 || p.fetch_rows == 0 {
             bail!("row limits must be positive");
+        }
+        if p.max_backoff_s == 0 {
+            bail!("publisher.max_backoff_s must be positive");
         }
         if p.tables.is_empty() {
             bail!("publisher.tables must list tables or contain \"*\"");

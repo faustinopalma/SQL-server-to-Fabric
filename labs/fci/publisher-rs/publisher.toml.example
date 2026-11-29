@@ -30,3 +30,4 @@ insert_marker = "auto"              # auto: 0 for inserts after the snapshot | u
 fetch_rows = 10000
 on_ddl = "stop"                     # stop | continue
 reconcile_margin_s = 5
+max_backoff_s = 30                  # retry backoff doubles from 1 s up to this cap, with jitter

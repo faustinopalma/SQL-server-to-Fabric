@@ -95,6 +95,8 @@ pub fn run_table(sh: Arc<Shared>, schema: String, table: String, once: bool) -> 
         stats: Stats { started: Some(Instant::now()), ..Default::default() },
     };
     let window = Duration::from_millis(sh.cfg.publisher.batch_window_ms);
+    let max_backoff = sh.cfg.publisher.max_backoff_s;
+    let seed = std::collections::hash_map::RandomState::new();
     let mut backoff = 1u64;
     loop {
         if sh.stop.load(Ordering::SeqCst) {
@@ -130,16 +132,25 @@ pub fn run_table(sh: Arc<Shared>, schema: String, table: String, once: bool) -> 
             }
             Err(e) => {
                 let msg = crate::log::chain(&e);
-                warn!("table.retry", "table": name, "error": msg, "backoff_s": backoff);
+                let r = std::hash::BuildHasher::hash_one(&seed, Instant::now());
+                let delay = jittered(backoff, r);
+                warn!("table.retry", "table": name, "error": msg, "backoff_ms": delay.as_millis() as u64);
                 w.stats.last_error = Some(msg);
                 w.sql = None;
                 w.meta = None;
                 w.report();
-                sleep_unless_stopped(&sh, Duration::from_secs(backoff));
-                backoff = (backoff * 2).min(60);
+                sleep_unless_stopped(&sh, delay);
+                backoff = (backoff * 2).min(max_backoff);
             }
         }
     }
+}
+
+/// Equal jitter: half of the backoff is fixed, the other half random, so tables that failed together
+/// do not retry in lockstep and a recovered endpoint is reached within one capped interval.
+fn jittered(backoff_s: u64, r: u64) -> Duration {
+    let ms = backoff_s.max(1) * 1000;
+    Duration::from_millis(ms / 2 + r % (ms / 2 + 1))
 }
 
 fn last_string(b: &RecordBatch, col: &str) -> Result<String> {
@@ -686,5 +697,20 @@ impl Worker {
               "latency_ms": latency, "oldest_latency_ms": first_latency, "through_lsn": through,
               "upsert_inserts": insert_marker == UPSERT);
         Ok(Next::Paced)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::jittered;
+    use std::time::Duration;
+
+    #[test]
+    fn jitter_stays_between_half_and_full_backoff() {
+        for r in [0u64, 1, 7_499, 15_000, u64::MAX] {
+            let d = jittered(30, r);
+            assert!(d >= Duration::from_millis(15_000) && d <= Duration::from_millis(30_000), "{d:?}");
+        }
+        assert_ne!(jittered(8, 1), jittered(8, 2));
     }
 }
