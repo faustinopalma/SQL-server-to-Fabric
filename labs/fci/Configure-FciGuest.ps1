@@ -366,6 +366,35 @@ goto loop
         & "$dir\cdc-publisher.exe" --version
         & "$dir\cdc-publisher.exe" -c "$dir\publisher.toml" check 2>&1 | Out-String
     }
+    PublisherChaos {
+        # Source-side faults for the publisher tests: DDL on a captured table, a CDC retention gap, capture job stop/start.
+        $server = "$($Config.sqlName).$($Config.domain)"
+        $sql = [System.Data.SqlClient.SqlConnection]::new(
+            "Server=tcp:${server},1433;Database=FciMirrorLab;Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+        try {
+            $sql.Open()
+            $cmd = $sql.CreateCommand()
+            $cmd.CommandTimeout = 1500
+            $cmd.CommandText = switch ($Config.chaosAction) {
+                'AddColumn' { "IF COL_LENGTH(N'dbo.Orders', N'PublisherTestNote') IS NULL ALTER TABLE dbo.Orders ADD PublisherTestNote nvarchar(20) NULL;" }
+                'DropColumn' { "IF COL_LENGTH(N'dbo.Orders', N'PublisherTestNote') IS NOT NULL ALTER TABLE dbo.Orders DROP COLUMN PublisherTestNote;" }
+                # Moves the low watermark of dbo_LoadEvents to the current maximum LSN and deletes everything below it.
+                'RetentionGap' { "DECLARE @lsn binary(10) = sys.fn_cdc_get_max_lsn(); EXEC sys.sp_cdc_cleanup_change_table @capture_instance = N'dbo_LoadEvents', @low_water_mark = @lsn, @threshold = 100000;" }
+                'StopCapture' { "EXEC sys.sp_cdc_stop_job @job_type = N'capture';" }
+                'StartCapture' { "EXEC sys.sp_cdc_start_job @job_type = N'capture';" }
+            }
+            [void]$cmd.ExecuteNonQuery()
+            $cmd.CommandText = @'
+SELECT ci.capture_instance, CONVERT(char(20), ci.start_lsn, 2) AS min_lsn, CONVERT(char(20), sys.fn_cdc_get_max_lsn(), 2) AS max_lsn,
+       (SELECT COUNT(*) FROM cdc.ddl_history AS d WHERE d.object_id = ci.source_object_id) AS ddl_entries,
+       (SELECT COUNT(*) FROM sys.dm_cdc_log_scan_sessions WHERE start_time > DATEADD(minute, -2, GETDATE())) AS recent_scans
+FROM cdc.change_tables AS ci;
+'@
+            $table = [Data.DataTable]::new(); $table.Load($cmd.ExecuteReader())
+            "$($Config.chaosAction) done"
+            $table | Format-Table -AutoSize | Out-String -Width 200
+        } finally { $sql.Dispose() }
+    }
     CdcCleanup {
         $server = "$($Config.sqlName).$($Config.domain)"
         $sql = [System.Data.SqlClient.SqlConnection]::new(

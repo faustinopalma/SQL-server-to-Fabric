@@ -21,7 +21,9 @@ param(
     [long]$LargeTo = 0,
     # Extra watcher time after the load so Fabric can drain the backlog.
     [ValidateRange(60,2400)][int]$CatchUpSeconds = 600,
-    [ValidateRange(1,30)][int]$PollSeconds = 3
+    [ValidateRange(1,30)][int]$PollSeconds = 3,
+    # Mirror item to observe: native-mirror.json (Fabric mirroring) or publisher-mirror.json (CDC publisher, FCI lab).
+    [string]$MirrorFile = 'native-mirror.json'
 )
 
 # Runs on the workstation. Captures the Fabric baseline, starts the Fabric watcher, drives the load on the DC
@@ -31,7 +33,7 @@ $root = Split-Path (Split-Path $PSScriptRoot)
 $private = Join-Path $root "private\$Lab-$Prefix"
 $results = Join-Path $private 'results'
 $config = Get-Content -Raw (Join-Path $private 'deployment.json') | ConvertFrom-Json
-$mirror = Get-Content -Raw (Join-Path $private 'native-mirror.json') | ConvertFrom-Json
+$mirror = Get-Content -Raw (Join-Path $private $MirrorFile) | ConvertFrom-Json
 $invoke = if ($Lab -eq 'ag') { Join-Path $root 'labs\ag\Invoke-AgGuest.ps1' } else { Join-Path $root 'labs\fci\Invoke-FciGuest.ps1' }
 $watch = Join-Path $root 'labs\fci\Watch-FciNativeMirror.ps1'
 $measure = Join-Path $root 'labs\fci\Measure-FciLanding.ps1'
@@ -97,9 +99,9 @@ do {
 "Baseline: LoadEvents processedRows=$($baseline.baseRows), MaxEventId=$($baseline.maxEventId) (source $sourceMaxEvent)"
 
 $watchSeconds = [math]::Min(3600, $Seconds + 120 + $CatchUpSeconds)
-$watcher = Start-Job -ArgumentList $watch, $Prefix, $Label, $Lab, $watchSeconds, $PollSeconds, $baseline.maxEventId -ScriptBlock {
-    param($Script, $Prefix, $Label, $Lab, $Duration, $Poll, $After)
-    & $Script -Prefix $Prefix -Label $Label -Lab $Lab -DurationSeconds $Duration -PollSeconds $Poll -AfterEventId $After -OrdersProbeEvery 100 | ConvertTo-Json -Compress
+$watcher = Start-Job -ArgumentList $watch, $Prefix, $Label, $Lab, $watchSeconds, $PollSeconds, $baseline.maxEventId, $MirrorFile -ScriptBlock {
+    param($Script, $Prefix, $Label, $Lab, $Duration, $Poll, $After, $MirrorFile)
+    & $Script -Prefix $Prefix -Label $Label -Lab $Lab -MirrorFile $MirrorFile -DurationSeconds $Duration -PollSeconds $Poll -AfterEventId $After -OrdersProbeEvery 100 | ConvertTo-Json -Compress
 }
 
 # Run Command needs about 40 s before the load actually starts on the DC; the report's startUtc gives the true offset.
@@ -164,7 +166,7 @@ $watchResult = @($watcher | Wait-Job | Receive-Job)[-1] | ConvertFrom-Json
 $landing = & $measure -Prefix $Prefix -Label $Label -Lab $Lab -BaseRows $baseline.baseRows
 
 $summary = [ordered]@{
-    label = $Label; lab = $Lab; scenario = $Scenario; launchUtc = $launchUtc.ToString('o')
+    label = $Label; lab = $Lab; scenario = $Scenario; mirrorFile = $MirrorFile; launchUtc = $launchUtc.ToString('o')
     offeredTps = $TransactionsPerSecond; streams = $Streams; rowsPerTransaction = $RowsPerTransaction; seconds = $Seconds
     baseline = $baseline; faults = $faultOutput.Trim(); stress = $stressOutput.Trim(); watcher = $watchResult; landing = $landing
 }

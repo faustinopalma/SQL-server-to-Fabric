@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Prefix,
-    [Parameter(Mandatory)][ValidateSet('Domain','Accounts','Join','Cluster','Witness','ShareMedia','CopyMedia','Install','AddNode','Endpoint','Initialize','Firewall','Status','Workload','Exercise','Move','Diagnose','StressSetup','Stress','CdcCleanup','PublisherGrant','PublisherInstall')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Domain','Accounts','Join','Cluster','Witness','ShareMedia','CopyMedia','Install','AddNode','Endpoint','Initialize','Firewall','Status','Workload','Exercise','Move','Diagnose','StressSetup','Stress','CdcCleanup','PublisherGrant','PublisherInstall','PublisherChaos')][string]$Phase,
     [Parameter(Mandatory)][ValidateSet('DC','Node1','Node2','Media')][string]$HostRole,
     [switch]$DomainUser,
     [ValidateRange(100,2147483600)][int]$FirstOrderId = 100,
@@ -19,7 +19,9 @@ param(
     # CdcCleanup phase: change rows newer than this many minutes are kept.
     [ValidateRange(5,4320)][int]$KeepMinutes = 60,
     # PublisherInstall phase: Windows build of labs/fci/publisher-rs published by the CI workflow.
-    [string]$PublisherUrl = 'https://github.com/faustinopalma/SQL-server-to-Fabric/releases/download/publisher-latest/cdc-publisher.exe'
+    [string]$PublisherUrl = 'https://github.com/faustinopalma/SQL-server-to-Fabric/releases/download/publisher-latest/cdc-publisher.exe',
+    # PublisherChaos phase: source-side change used by the publisher's adversarial tests.
+    [ValidateSet('AddColumn','DropColumn','RetentionGap','StopCapture','StartCapture')][string]$ChaosAction = 'StopCapture'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,6 +91,9 @@ if ($Phase -eq 'PublisherInstall') {
     $config | Add-Member -NotePropertyName publisherToml -NotePropertyValue $toml
     $config | Add-Member -NotePropertyName publisherUrl -NotePropertyValue $PublisherUrl
     $config | Add-Member -NotePropertyName odbcUrl -NotePropertyValue 'https://go.microsoft.com/fwlink/?linkid=2378279'
+}
+if ($Phase -eq 'PublisherChaos') {
+    $config | Add-Member -NotePropertyName chaosAction -NotePropertyValue $ChaosAction
 }
 if ($Phase -eq 'CdcCleanup') {
     $config | Add-Member -NotePropertyName cdcCleanupSql -NotePropertyValue (Get-Content -Raw (Join-Path (Split-Path $PSScriptRoot) 'stress\cdc-cleanup.sql'))
