@@ -47,25 +47,25 @@ The `Failover` phase ran `ALTER AVAILABILITY GROUP ... FAILOVER` on the synchron
 
 The primary VM (ag2) was powered off without guest shutdown about 150 s into the workload. The table shows the sequence, from the workload result, the `Status` and `Diagnose` phases and the mirroring status API.
 
-| Time (UTC) | Event |
+| Time after power-off | Event |
 |---|---|
-| 20:29:32 | Power-off requested for ag2 |
-| 20:29:39 | Last commit captured by CDC before the stall |
-| 20:30:05 | ag1 changes from `RESOLVING` to `PRIMARY` |
-| 20:30:13 | First write acknowledged by ag1 |
-| 20:30:29 | Last Fabric batch before the stall |
-| 20:31:23 | `Status`: writes continue on ag1, `LastCapturedCommit` still 20:29:39, ag2 `DISCONNECTED`, `NOT SYNCHRONIZING` |
-| 20:34:03 | Workload ends |
-| 20:35:01 | `Status`: CDC scans run, `LastCapturedCommit` still 20:29:39 |
-| about 20:35:50 | `Relax`: ag2 set to asynchronous commit and manual failover, trace flag 1448 on |
-| 20:36:23 | Fabric batch with all remaining rows |
-| 20:36:47 | `Status`: `LastCapturedCommit` equals the last source commit |
-| 20:37:20 | ag2 started again; it rejoins as secondary at 20:37:36 |
-| 20:40:30 | `Restore`: both replicas synchronous with automatic failover, trace flag off; both `SYNCHRONIZED` shortly after |
+| 0 s | Power-off requested for ag2 |
+| 7 s | Last commit captured by CDC before the stall |
+| 33 s | ag1 changes from `RESOLVING` to `PRIMARY` |
+| 41 s | First write acknowledged by ag1 |
+| 57 s | Last Fabric batch before the stall |
+| 1 min 51 s | `Status`: writes continue on ag1, `LastCapturedCommit` still the commit at 7 s, ag2 `DISCONNECTED`, `NOT SYNCHRONIZING` |
+| 4 min 31 s | Workload ends |
+| 5 min 29 s | `Status`: CDC scans run, `LastCapturedCommit` unchanged |
+| about 6 min 18 s | `Relax`: ag2 set to asynchronous commit and manual failover, trace flag 1448 on |
+| 6 min 51 s | Fabric batch with all remaining rows |
+| 7 min 15 s | `Status`: `LastCapturedCommit` equals the last source commit |
+| 7 min 48 s | ag2 started again; it rejoins as secondary 16 s later |
+| 10 min 58 s | `Restore`: both replicas synchronous with automatic failover, trace flag off; both `SYNCHRONIZED` shortly after |
 
-Capture stopped because it processes only log that every synchronous secondary has hardened, and the only secondary was down. The new primary kept accepting writes, so the source was available while Fabric fell behind. In this run the stall lasted from 20:29:39 until `Relax` about 6 minutes later, a duration set by the test procedure. In production it lasts until an operator or automation relaxes the replica, or until the replica returns. Once capture resumed, Fabric landed the backlog in one batch about 30 s later.
+Capture stopped because it processes only log that every synchronous secondary has hardened, and the only secondary was down. The new primary kept accepting writes, so the source was available while Fabric fell behind. In this run the stall lasted from the commit at 7 s until `Relax` about 6 minutes later, a duration set by the test procedure. In production it lasts until an operator or automation relaxes the replica, or until the replica returns. Once capture resumed, Fabric landed the backlog in one batch about 30 s later.
 
-The SQL analytics endpoint showed no new rows of this run until 20:37, including the rows that had landed in OneLake between 20:27 and 20:30. The watcher's queries succeeded throughout and its loop ran normally, so the endpoint itself held them back; the cause was not determined. In the baseline, endpoint lag was 2.5 s at the median.
+The SQL analytics endpoint showed no new rows of this run until about 7.5 minutes after the power-off, including the rows that had landed in OneLake in the 2.5 minutes before it and the 30 s after it. The watcher's queries succeeded throughout and its loop ran normally, so the endpoint itself held them back; the cause was not determined. In the baseline, endpoint lag was 2.5 s at the median.
 
 One write committed on ag2 just before the power-off, but the client did not receive the acknowledgment. Its retry on ag1 found the operation ID already stored and did not apply it again, so the workload attributed that write to ag1 while `LoadEvents` shows ag2. The row count confirms that no change was applied twice.
 

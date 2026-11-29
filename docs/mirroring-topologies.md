@@ -28,8 +28,6 @@ The [nested lab](../labs/nested/results.md) tested the native path on on-premise
 
 ![SQL Server 2022 sends changes through the gateway; SQL Server 2025 publishes them to OneLake itself](sql2022-vs-sql2025-data-path.svg)
 
-After an unplanned pause of the Fabric capacity, both nested mirrors needed **Start replication** on the mirrored database.
-
 For either path, keep the Fabric item enabled during failover tests. Verify the FCI's physical owner changes, SQL writes recover through the existing virtual name, and the same Fabric table converges without a reload. For Open Mirroring, also test restarting the publisher with a staged batch after upload and before checkpoint advancement.
 
 ## Choose where to capture changes

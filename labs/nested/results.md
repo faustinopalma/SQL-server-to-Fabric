@@ -34,7 +34,7 @@ The lab and its build are described in [README.md](README.md); the reasons for e
 | 2 and 7 rerun, SQL 2022 | SAN01 off for 90 s; both gateway members stopped for 600 s | 24,000 / 24,000 | 334 / 808 / 917 s (endpoint batches, see below) | 115 s | SQLN2: 2,502; SQLN1: 21,498 |
 | 2 and 7 rerun, SQL 2025 | same | 24,000 / 24,000 | 238 / 800 / 920 s (same) | 117 s | SQLN2: 2,502; SQLN1: 21,498 |
 
-Latency in the nested lab includes two virtualization layers and an F2 capacity shared by both mirrors, so the values compare runs with each other and don't predict production timings. In test 0 the first events include the end of the initial snapshot. In the first run of tests 2 and 7 the watchers started about 90 seconds after the workload, which inflates the latency of the first events only. The SQL Server 2025 maximum of 1,016 s in that run belongs to events committed just before the capacity pause. In the rerun, which followed the [capacity pause](#capacity-pause-during-test-7), the SQL analytics endpoint exposed new rows in batches about every five minutes, while the replication status advanced every minute, so the rerun latency measures the endpoint refresh; a 10-minute baseline without faults an hour later still showed the five-minute batches (p50 188 s and 180 s, max 343 s and 332 s, exact parity), against batches every minute before the pause. Latency measured through the endpoint after a capacity pause therefore needs a fresh baseline.
+Latency in the nested lab includes two virtualization layers and an F2 capacity shared by both mirrors, so the values compare runs with each other and don't predict production timings. In test 0 the first events include the end of the initial snapshot. In the first run of tests 2 and 7 the watchers started about 90 seconds after the workload, which inflates the latency of the first events only. The SQL Server 2025 maximum of 1,016 s in that run belongs to events committed just before the capacity pause. In the rerun the SQL analytics endpoint exposed new rows in batches about every five minutes, against every minute in the earlier runs, while the replication status advanced every minute; a 10-minute baseline without faults showed the same five-minute batches (p50 188 s and 180 s), so the rerun latency measures the endpoint refresh interval.
 
 Client side, test 1 counted 17 retries and a longest write outage of 29 s on SQL Server 2022, 21 retries and 27 s on SQL Server 2025, both during the loss of the owner's network, which the cluster detects through missed heartbeats before moving the role.
 
@@ -44,20 +44,22 @@ The planned move, the power-off and the network loss each brought the FCI's IP o
 
 ## Test 2: storage
 
-The workload ran at 10 operations per second on each FCI in two runs. The first combined the storage faults with test 7; the rerun repeated the SAN loss after a [capacity pause](#capacity-pause-during-test-7) cut the first run short.
+The workload ran at 10 operations per second on each FCI in two runs. The first combined the storage faults with test 7; the rerun repeated the SAN loss after a [capacity pause](#capacity-pause) cut the first run short.
 
 **Storage path.** In the first run the owner's adapter on storage switch A was disconnected for 180 s. MPIO kept the LUNs on path B, neither FCI changed state and replication continued: latency p50 during the fault was 109 s for SQL Server 2022 and 35 s for SQL Server 2025, within the range of the rest of the run.
 
 **SAN loss.** SAN01, the iSCSI target with the disks of both FCIs, was powered off for 90 s in each run. The file share witness on DC01 kept the quorum.
 
+Times are seconds after SAN01 was powered off.
+
 | Run | Owner before | Disks or roles failed | Target back | Both FCIs online | Client write outage |
 |---|---|---|---|---|---|
-| First | SQLN1 | 23:14:44–47, 78 s after power-off | 23:14:56 | 23:15:31 (INST22) and 23:15:42 (INST25), on SQLN1 | not measured, client stopped |
-| Rerun | SQLN2 | 00:31:32–34, 60 s after power-off | 00:32:03 | 00:32:27, on SQLN1 | 100 s on both instances; 17 and 30 retries, no lost operation |
+| First | SQLN1 | 78 s | 90 s | 125 s (INST22) and 136 s (INST25), on SQLN1 | not measured, client stopped |
+| Rerun | SQLN2 | 60 s | 91 s | 115 s, on SQLN1 | 100 s on both instances; 17 and 30 retries, no lost operation |
 
 In the first run INST22 restarted in place although it had exceeded its failover threshold, and INST25 tried SQLN2, failed there because the disks were still missing and came back online on SQLN1. In the rerun the cluster moved both roles to SQLN1, where they waited for the disks. In both runs the cluster recovered without intervention within 24–46 s of the target returning. SQL Server Agent restarted CDC capture for SQL Server 2022 and the change feed of SQL Server 2025 resumed; neither mirror reported an error or needed a reseed, `sys.dm_change_feed_errors` stayed empty during the rerun, and the rerun ended with exact parity (24,000 events on each instance).
 
-The first workload client stopped 90 s into the SAN loss on error 596 (session in kill state), which its retry list didn't include. The list now also covers the storage and shutdown errors 596, 823, 824, 922, 926, 942, 945, 3313, 3314, 3414 and 9001 and every error of severity 20 or higher, and the client was restarted six minutes later. That restart accounts for the 395 s commit gap of the first run.
+The first workload client stopped 90 s into the SAN loss on error 596 (session in kill state), which its retry list didn't include. The list now also covers the storage and shutdown errors 596, 823, 824, 922, 926, 942, 945, 3313, 3314, 3414 and 9001 and every error of severity 20 or higher, and restarting the client accounts for the 395 s commit gap of the first run.
 
 ## Test 3: Fabric permissions of the node identities (SQL Server 2025)
 
@@ -74,25 +76,18 @@ Once the mirror exists, publishing in this lab didn't depend on the node identit
 
 **Both members.** Both gateway services were stopped for 600 s in the rerun, and for the first four minutes of the same step in the first run. A sampler read the table status of both mirrors every minute.
 
-| Mirror | During the outage | After the restart at 00:49:26 |
+| Mirror | During the 600 s outage | After the gateway restart |
 |---|---|---|
-| SQL Server 2022 (CDC read through the gateway) | `lastSyncDateTime` froze at 00:39:03; the mirror stayed `Running` and the tables `Replicating`, with no error shown | Replication resumed at 00:50:48 and caught up the backlog in one batch of 6,907 events |
-| SQL Server 2025 (change feed published by SQL Server) | `lastSyncDateTime` advanced every minute and processed rows grew by 3,605 between 00:40 and 00:45; `sys.dm_change_feed_errors` stayed empty | No change |
+| SQL Server 2022 (CDC read through the gateway) | `lastSyncDateTime` stopped advancing; the mirror stayed `Running` and the tables `Replicating`, with no error shown | Replication resumed 82 s later and caught up the backlog in one batch of 6,907 events |
+| SQL Server 2025 (change feed published by SQL Server) | `lastSyncDateTime` advanced every minute and processed rows grew by 3,605 in five minutes; `sys.dm_change_feed_errors` stayed empty | No change |
 
 The first run gave the same picture through the SQL analytics endpoint: 2,079 SQL Server 2025 events committed after both gateways stopped became queryable before the outage ended, while SQL Server 2022 showed none.
 
 For SQL Server 2022 the gateway carries the data, so the availability of the gateway cluster bounds the availability of replication, and a full gateway outage looks healthy in the mirror status. Monitor `lastSyncDateTime` against the commit rate, or the gateway members themselves. SQL Server 2025 writes the changes to the OneLake landing zone itself, and a gateway outage didn't delay them; operations that go through the connection, such as starting the mirror or adding tables, weren't tried during the outage.
 
-## Capacity pause during test 7
+## Capacity pause
 
-During the first run a tenant automation paused the Fabric capacity at 23:37 and deallocated the Hyper-V host at 23:48, four minutes into the outage of both gateway members. The capacity was resumed and the host started at 23:52.
-
-- All guests started automatically, the cluster brought both FCIs online on SQLN2 and the gateway members rejoined, without intervention.
-- After the resume both mirrors reported `Running`, but neither replicated: `lastSyncDateTime` stayed at its value from before the pause. At 00:07 both switched to `Paused` and stayed paused until `startMirroring` was called through the REST API at 00:17. The portal equivalent is **Start replication** on the mirrored database.
-- SQL Server 2022 then caught up at once. SQL Server 2025 logged error 22736 (`Error occurred while interacting with landing zone`) for 3 minutes and then caught up by itself.
-- Parity was exact on both instances, without a reseed.
-
-A production runbook that pauses the capacity has to restart mirroring after the resume and check that `lastSyncDateTime` advances again; the mirror status alone showed `Running` for 15 minutes without replication.
+During the first run of tests 2 and 7 an automation in the tenant paused the Fabric capacity and deallocated the Hyper-V host. After the restart the guests, the cluster and the gateway members came back without intervention. Both mirrors reported `Running` without replicating and later switched to `Paused`; **Start replication** on each mirrored database (`startMirroring` in the REST API) restarted them, and parity was exact without a reseed. The behavior belongs to the Fabric capacity and applies to any source: after resuming a capacity, check that `lastSyncDateTime` advances.
 
 ## SQL Server 2025 identity on an FCI
 

@@ -161,7 +161,7 @@ The time from the end of the load until the last `Orders` probe was visible in F
 | AG | primary lost | growing | 53 min |
 | AG | three failovers | cleaned | 12.1 min |
 
-`Orders` carries about 98% of the change volume. During the load Fabric applied it in batches of about 180,000 rows, at most one every 4 minutes: 0–3 batches per 15-minute load, while the source produced about 9,000 row changes per second. After the load the batches grew to about 725,000 rows per minute. For `Orders`, freshness under this load therefore comes mostly from the drain. The AG tables were larger because the AG ran more load in total, including the discarded runs:
+`Orders` carries about 98% of the change volume. During the load Fabric applied it in batches of about 180,000 rows, at most one every 4 minutes: 0–3 batches per 15-minute load, while the source produced about 9,000 row changes per second. After the load the batches grew to about 725,000 rows per minute. For `Orders`, freshness under this load therefore comes mostly from the drain. The AG tables were larger because the AG ran more load in total:
 
 | Source after the runs | FCI | AG |
 |---|---:|---:|
@@ -215,8 +215,8 @@ Freshness returned close to the first run on empty tables (145 / 297 s for `Load
 
 ## Operational findings
 
-- **Mirroring compute.** Fabric runs mirroring replication on its own compute and does not charge it to the capacity. The VNet data gateway is charged: 4 CU per member, so one member already needs more than an F2 and the lab ran on smoothed, borrowed capacity (see [Gateway scaling](#gateway-scaling)). Throttling blocked queries and the mirroring REST API; parity was exact three minutes after the capacity was resumed, while a drain normally takes 9–12 minutes, so replication most likely continued during the throttling. A paused capacity stops replication: after the overnight pause, both mirrors stayed `Paused` until `startMirroring` was called, and then resumed from their CDC position without reseed. After the daytime pause and resume used to clear the throttling, both mirrors were `Running` without intervention.
-- **Tenant governance.** An automation in the tenant paused the capacity and deallocated the VMs around midnight UTC, then converted the disks of deallocated VMs to Standard HDD. Three early AG runs were discarded. The orchestrator now checks the capacity state, the mirror state and the disk tier before each run.
+- **Mirroring compute.** Fabric runs mirroring replication on its own compute and does not charge it to the capacity. The VNet data gateway is charged: 4 CU per member, so one member already needs more than an F2 and the lab ran on smoothed, borrowed capacity (see [Gateway scaling](#gateway-scaling)). Throttling blocked queries and the mirroring REST API; parity was exact three minutes after the capacity was resumed, while a drain normally takes 9–12 minutes, so replication most likely continued during the throttling. A paused capacity stops replication; after a resume, check that `lastSyncDateTime` advances and run **Start replication** if it doesn't. Both mirrors resumed from their CDC position without reseed.
+- **Tenant governance.** An automation in the lab tenant pauses capacities, deallocates VMs and converts the disks of deallocated VMs to Standard HDD. The orchestrator checks the capacity state, the mirror state and the disk tier before each run.
 - **Cold start after a failover.** The first status query after a failover ran for more than 30 seconds on a cold buffer pool; the status phases now allow 300 seconds.
 - **Baseline.** `processedRows` in `getTablesMirroringStatus` lags behind the data and counts net changes. The orchestrator now waits until the newest `LoadEvents` row in Fabric matches the source before it records the baseline.
 

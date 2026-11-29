@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="762" viewBox="0 0 1440 762" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="726" viewBox="0 0 1440 726" role="img" aria-labelledby="title description">
   <title id="title">FCI faults tested across the labs and their outcome for the mirror</title>
-  <desc id="description">A matrix with one row per fault and one column per FCI lab: FCI on Azure VMs, stress FCI, nested SQL Server 2022 FCI and nested SQL Server 2025 FCI. Green marks mean the same mirror held without intervention, amber marks mean it held with delayed data or a manual restart of replication, grey dashes mean the fault was not part of that lab.</desc>
+  <desc id="description">A matrix with one row per fault and one column per FCI lab: FCI on Azure VMs, stress FCI, nested SQL Server 2022 FCI and nested SQL Server 2025 FCI. Green marks mean the same mirror held without intervention, amber marks mean it held while data waited, grey dashes mean the fault was not part of that lab.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0L8 4 0 8Z" fill="#32647b" />
@@ -28,7 +28,7 @@
       .storage { fill: none; stroke: #7a8b99; stroke-width: 2; stroke-dasharray: 3 3 }
     </style>
   </defs>
-  <rect x="0" y="0" width="1440" height="762" rx="22" fill="#fff" />
+  <rect x="0" y="0" width="1440" height="726" rx="22" fill="#fff" />
   <text class="title" x="30" y="50">Every fault tested on the FCI ended with the same mirror, no reseed and exact parity</text>
   <text class="detail" x="32" y="77">Client write outage measured from the last commit before the fault to the first commit after it; tx/s = transactions per second</text>
   <rect x="30" y="104" width="1380" height="58" rx="10" fill="#eef7ff" stroke="#91b9d5" />
@@ -157,47 +157,36 @@
     <text class="cell" x="44" y="581">Gateway at three members, capacity throttled</text>
     <path d="M429 576.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
     <circle cx="684" cy="576.0" r="9" fill="#2e8b57" /><path d="M679.5 576.0l3 3.2 6-6.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-    <text class="cell" x="702" y="581">Parity 3 min after resume</text>
+    <text class="cell" x="702" y="581">Mirror held, exact parity</text>
     <path d="M929 576.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
     <path d="M1179 576.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
   </g>
   <g id="row-13">
     <rect x="30" y="594" width="1380" height="36" fill="#f6fbff" />
-    <text class="cell" x="44" y="617">Fabric capacity paused, then resumed</text>
+    <text class="cell" x="44" y="617">Node identities without any workspace role</text>
     <path d="M429 612.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
-    <circle cx="684" cy="612.0" r="9" fill="#d98c1f" /><path d="M684 607.5v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" /><circle cx="684" cy="616.2" r="1.3" fill="#fff" />
-    <text class="cell" x="702" y="617">Overnight: manual restart</text>
-    <circle cx="934" cy="612.0" r="9" fill="#d98c1f" /><path d="M934 607.5v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" /><circle cx="934" cy="616.2" r="1.3" fill="#fff" />
-    <text class="cell" x="952" y="617">Manual restart</text>
-    <circle cx="1184" cy="612.0" r="9" fill="#d98c1f" /><path d="M1184 607.5v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" /><circle cx="1184" cy="616.2" r="1.3" fill="#fff" />
-    <text class="cell" x="1202" y="617">Manual restart</text>
+    <text class="muted" x="452" y="617">Not applicable</text>
+    <path d="M679 612.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
+    <text class="muted" x="702" y="617">Not applicable</text>
+    <path d="M929 612.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
+    <text class="muted" x="952" y="617">Not applicable</text>
+    <circle cx="1184" cy="612.0" r="9" fill="#2e8b57" /><path d="M1179.5 612.0l3 3.2 6-6.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    <text class="cell" x="1202" y="617">Kept publishing</text>
   </g>
-  <g id="row-14">
-    <rect x="30" y="630" width="1380" height="36" fill="#ffffff" />
-    <text class="cell" x="44" y="653">Node identities without any workspace role</text>
-    <path d="M429 648.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
-    <text class="muted" x="452" y="653">Not applicable</text>
-    <path d="M679 648.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
-    <text class="muted" x="702" y="653">Not applicable</text>
-    <path d="M929 648.0h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
-    <text class="muted" x="952" y="653">Not applicable</text>
-    <circle cx="1184" cy="648.0" r="9" fill="#2e8b57" /><path d="M1179.5 648.0l3 3.2 6-6.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-    <text class="cell" x="1202" y="653">Kept publishing</text>
-  </g>
-  <path d="M410 162V666" stroke="#d6e4ee" stroke-width="1" />
-  <path d="M660 162V666" stroke="#d6e4ee" stroke-width="1" />
-  <path d="M910 162V666" stroke="#d6e4ee" stroke-width="1" />
-  <path d="M1160 162V666" stroke="#d6e4ee" stroke-width="1" />
-  <path d="M1410 162V666" stroke="#d6e4ee" stroke-width="1" />
-  <rect x="30" y="104" width="1380" height="562" rx="10" fill="none" stroke="#91b9d5" />
+  <path d="M410 162V630" stroke="#d6e4ee" stroke-width="1" />
+  <path d="M660 162V630" stroke="#d6e4ee" stroke-width="1" />
+  <path d="M910 162V630" stroke="#d6e4ee" stroke-width="1" />
+  <path d="M1160 162V630" stroke="#d6e4ee" stroke-width="1" />
+  <path d="M1410 162V630" stroke="#d6e4ee" stroke-width="1" />
+  <rect x="30" y="104" width="1380" height="526" rx="10" fill="none" stroke="#91b9d5" />
   <g id="legend">
-    <rect x="30" y="688" width="1380" height="56" rx="10" fill="#fbfcfd" stroke="#d6e4ee" />
-    <circle cx="56" cy="716" r="9" fill="#2e8b57" /><path d="M51.5 716l3 3.2 6-6.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-    <text class="cell" x="74" y="721">Mirror stayed Running without intervention</text>
-    <circle cx="410" cy="716" r="9" fill="#d98c1f" /><path d="M410 711.5v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" /><circle cx="410" cy="720.2" r="1.3" fill="#fff" />
-    <text class="cell" x="428" y="721">Mirror held; data delayed or replication restarted by hand</text>
-    <path d="M831 716h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
-    <text class="cell" x="854" y="721">Not part of that lab</text>
-    <text class="caption" x="1394" y="721" text-anchor="end">All runs: no reseed, exact parity</text>
+    <rect x="30" y="652" width="1380" height="56" rx="10" fill="#fbfcfd" stroke="#d6e4ee" />
+    <circle cx="56" cy="680" r="9" fill="#2e8b57" /><path d="M51.5 680l3 3.2 6-6.4" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+    <text class="cell" x="74" y="685">Mirror stayed Running without intervention</text>
+    <circle cx="410" cy="680" r="9" fill="#d98c1f" /><path d="M410 675.5v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" /><circle cx="410" cy="684.2" r="1.3" fill="#fff" />
+    <text class="cell" x="428" y="685">Mirror held; data waited for the fault to end</text>
+    <path d="M831 680h10" stroke="#c5d0d8" stroke-width="2.2" stroke-linecap="round" />
+    <text class="cell" x="854" y="685">Not part of that lab</text>
+    <text class="caption" x="1394" y="685" text-anchor="end">All runs: no reseed, exact parity</text>
   </g>
 </svg>

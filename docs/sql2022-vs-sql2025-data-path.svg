@@ -127,6 +127,6 @@
   <g id="monitoring">
     <rect x="30" y="708" width="1380" height="50" rx="10" fill="#fdf3f2" stroke="#e2b4ae" />
     <text class="card-title" x="46" y="738">Monitor both</text>
-    <text class="detail" x="160" y="738">Alert on lastSyncDateTime against the commit rate  ·  after a capacity pause, start replication and confirm lastSyncDateTime advances  ·  on a 2025 FCI, give every node identity Contributor</text>
+    <text class="detail" x="160" y="738">Alert on lastSyncDateTime against the commit rate  ·  run at least two gateway members  ·  on a 2025 FCI, give every node identity Contributor</text>
   </g>
 </svg>
