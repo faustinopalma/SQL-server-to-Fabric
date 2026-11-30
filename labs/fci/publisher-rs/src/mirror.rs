@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 const START_INTERVAL: Duration = Duration::from_secs(300);
 
 /// Watches the Open Mirroring item through the Fabric REST API.
-/// After a capacity pause the item reports `Paused` and ignores new landing-zone files until replication is started
-/// again, so the publisher would keep writing files that Fabric never applies.
+/// After a capacity pause the item can report `Paused`, or `Running` with every table `Replicating`, and still ignore
+/// new landing-zone files until replication is started again, so the publisher would keep writing files that Fabric
+/// never applies.
 pub struct MirrorWatch {
     http: Client,
     auth: TokenSource,
@@ -31,7 +32,17 @@ struct TableWatch {
     status: String,
     /// Earliest publish time seen by the watch that Fabric has not synced yet.
     unsynced_since: Option<DateTime<Utc>>,
+    last_sync: Option<DateTime<Utc>>,
+    /// When the watch last saw `lastSyncDateTime` change.
+    sync_seen: Option<DateTime<Utc>>,
     stale: bool,
+    stuck: bool,
+}
+
+/// A table is stuck when it has unapplied files older than `stale_s` and Fabric has not advanced its last sync for
+/// `stale_s` either. Large tables that merge minutes apart keep advancing and are not restarted.
+pub fn is_stuck(unsynced_s: Option<i64>, since_sync_change_s: i64, stale_s: i64) -> bool {
+    unsynced_s.is_some_and(|s| s > stale_s) && since_sync_change_s > stale_s
 }
 
 pub fn is_guid(s: &str) -> bool {
@@ -120,27 +131,35 @@ impl MirrorWatch {
             crate::log::event(if status == "Running" { "info" } else { "warn" }, "mirror.status", f);
             self.status = Some(status.clone());
         }
+        let (tables, stuck) = match self.post("getTablesMirroringStatus") {
+            Ok(v) => self.check_tables(&v, published),
+            Err(e) => (json!({ "error": crate::log::chain(&e) }), Vec::new()),
+        };
+        let reason = match status.as_str() {
+            "Paused" => Some("paused"),
+            "Running" if !stuck.is_empty() => Some("tables_stuck"),
+            _ => None,
+        };
         let mut started = Value::Null;
-        if status == "Paused" && self.auto_start && may_start && self.last_start.is_none_or(|t| t.elapsed() >= START_INTERVAL) {
-            self.last_start = Some(Instant::now());
-            match self.post("startMirroring") {
-                Ok(_) => {
-                    info!("mirror.started", "previous": status);
-                    started = json!(true);
+        if let Some(reason) = reason {
+            if self.auto_start && may_start && self.last_start.is_none_or(|t| t.elapsed() >= START_INTERVAL) {
+                self.last_start = Some(Instant::now());
+                match self.post("startMirroring") {
+                    Ok(_) => {
+                        info!("mirror.started", "previous": status, "reason": reason, "tables": stuck);
+                        started = json!(true);
+                    }
+                    Err(e) => warn!("mirror.start_failed", "reason": reason, "error": crate::log::chain(&e)),
                 }
-                Err(e) => warn!("mirror.start_failed", "error": crate::log::chain(&e)),
             }
         }
-        let tables = match self.post("getTablesMirroringStatus") {
-            Ok(v) => self.check_tables(&v, published),
-            Err(e) => json!({ "error": crate::log::chain(&e) }),
-        };
         json!({ "status": status, "started": started, "tables": tables })
     }
 
-    fn check_tables(&mut self, v: &Value, published: &BTreeMap<String, Value>) -> Value {
+    fn check_tables(&mut self, v: &Value, published: &BTreeMap<String, Value>) -> (Value, Vec<String>) {
         let now = Utc::now();
         let mut out = serde_json::Map::new();
+        let mut stuck_tables = Vec::new();
         for t in v["data"].as_array().into_iter().flatten() {
             let name = format!("{}.{}", t["sourceSchemaName"].as_str().unwrap_or("dbo"), t["sourceTableName"].as_str().unwrap_or_default());
             let status = t["status"].as_str().unwrap_or_default().to_string();
@@ -155,8 +174,17 @@ impl MirrorWatch {
                 w.status = status.clone();
             }
             w.unsynced_since = next_unsynced(w.unsynced_since, pubd, synced);
+            if w.sync_seen.is_none() || w.last_sync != synced {
+                w.last_sync = synced;
+                w.sync_seen = Some(now);
+            }
             let unsynced_s = w.unsynced_since.map(|t| (now - t).num_seconds().max(0));
             let stale = unsynced_s.is_some_and(|s| s > self.stale_s);
+            let since_sync_change_s = w.sync_seen.map_or(0, |t| (now - t).num_seconds().max(0));
+            w.stuck = is_stuck(unsynced_s, since_sync_change_s, self.stale_s);
+            if w.stuck {
+                stuck_tables.push(name.clone());
+            }
             if stale && !w.stale {
                 warn!("mirror.table_stale", "table": name, "unsynced_s": unsynced_s, "last_sync_utc": synced.map(|d| d.to_rfc3339()),
                       "hint": "published files are not being applied; check the mirrored database status in Fabric");
@@ -164,9 +192,9 @@ impl MirrorWatch {
                 info!("mirror.table_caught_up", "table": name, "last_sync_utc": synced.map(|d| d.to_rfc3339()));
             }
             w.stale = stale;
-            out.insert(name, json!({ "status": status, "last_sync_utc": synced.map(|d| d.to_rfc3339()), "unsynced_s": unsynced_s }));
+            out.insert(name, json!({ "status": status, "last_sync_utc": synced.map(|d| d.to_rfc3339()), "unsynced_s": unsynced_s, "stuck": w.stuck }));
         }
-        Value::Object(out)
+        (Value::Object(out), stuck_tables)
     }
 }
 
@@ -199,5 +227,16 @@ mod tests {
         assert_eq!(next_unsynced(p3, p3, t("2026-01-01T00:03:30Z")), None);
         // A table that never synced is pending from its first publish.
         assert_eq!(next_unsynced(None, p1, None), p1);
+    }
+
+    #[test]
+    fn stuck_needs_old_unsynced_files_and_no_sync_progress() {
+        // Files unapplied for 15 minutes and no sync change for 15 minutes: stuck.
+        assert!(is_stuck(Some(900), 900, 600));
+        // A large table that merges every few minutes keeps advancing its last sync: not stuck.
+        assert!(!is_stuck(Some(900), 240, 600));
+        // Recent files only, or nothing pending: not stuck.
+        assert!(!is_stuck(Some(120), 900, 600));
+        assert!(!is_stuck(None, 900, 600));
     }
 }
