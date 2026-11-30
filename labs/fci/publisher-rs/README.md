@@ -27,6 +27,14 @@ After a crash the pending record is replayed first: if the final file exists wit
 
 **Capture job health.** Every 30 s the main loop reads `sys.dm_cdc_log_scan_sessions` on the lock connection. When the last log scan, empty scans included, is older than `capture_alert_s`, or its latency exceeds it, the publisher logs `capture.stalled` once and reports `capture.healthy = false`; it logs `capture.recovered` when scans resume. Starting the capture job requires `db_owner`, so the publisher only reports it.
 
+**Mirror watch.** Every `mirror_watch_s` the main loop reads `getMirroringStatus` and `getTablesMirroringStatus` of the mirrored database through the Fabric REST API, with the same identity and the `https://api.fabric.microsoft.com` audience. For each table it compares the oldest publish that Fabric has not synced with `lastSyncDateTime`:
+
+- unapplied files older than `mirror_stale_alert_s` raise `mirror.table_stale`, and `mirror.table_caught_up` follows when Fabric passes them;
+- a table is stuck when it is stale and its `lastSyncDateTime` has not changed for `mirror_stale_alert_s` either, so a large table that merges minutes apart is not treated as stuck;
+- when the item is `Paused`, or `Running` with a stuck table, and `mirror_auto_start` is on, the publisher calls `startMirroring` (`mirror.started` with the reason), at most every 5 minutes and only while it holds the SQL lock.
+
+The watch needs the workspace and item IDs in `target.landing_zone`; with names it logs `mirror.watch_disabled`. It exists because Fabric did not resume replication on its own after a capacity pause in the [lab tests](../publisher-results.md#capacity-pause-and-full-lab-shutdown).
+
 ### Type mapping
 
 The SELECT list converts SQL Server types that Arrow or Parquet cannot carry directly:
@@ -74,7 +82,8 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 | `source.encrypt`, `source.trust_server_certificate` | `true`, `false` | TLS settings for ODBC Driver 18 |
 | `source.multi_subnet_failover` | `true` | Parallel connection attempts to every IP of the name |
 | `target.landing_zone` | | Landing zone URL of the Open Mirroring item; `PUBLISHER_LANDING_ZONE` overrides it |
-| `target.auth` | `msi` | `msi` (managed identity, optional `client_id`), `cli` (Azure CLI login) or `env` (`ONELAKE_ACCESS_TOKEN`) |
+| `target.auth` | `msi` | `msi` (managed identity, optional `client_id`), `cli` (Azure CLI login) or `env` (`ONELAKE_ACCESS_TOKEN`, and `FABRIC_ACCESS_TOKEN` for the mirror watch) |
+| `target.fabric_api` | `https://api.fabric.microsoft.com/v1` | Fabric REST API base used by the mirror watch |
 | `publisher.tables` | `["*"]` | `schema.table` names, or `*` for every CDC-enabled table |
 | `publisher.batch_window_ms` | `2000` | Pause after a published batch |
 | `publisher.max_rows_per_file` | `100000` | Change rows per file, rounded up to a transaction boundary |
@@ -84,12 +93,15 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 | `publisher.reconcile_margin_s` | `5` | Extra seconds of upsert inserts after the snapshot |
 | `publisher.max_backoff_s` | `30` | Retry backoff cap |
 | `publisher.capture_alert_s` | `120` | Capture job scan age or latency that raises `capture.stalled` |
+| `publisher.mirror_watch_s` | `60` | Interval of the mirror watch; `0` disables it |
+| `publisher.mirror_auto_start` | `true` | Call `startMirroring` when the item is `Paused` or a table is stuck |
+| `publisher.mirror_stale_alert_s` | `600` | Age of unapplied files that raises `mirror.table_stale`; with no sync change for as long, the table is stuck |
 
 ## Commands
 
 | Command | Use |
 |---|---|
-| `cdc-publisher -c publisher.toml check` | Tests SQL connectivity, CDC visibility, change-table permissions, capture job health, token acquisition and the landing zone; exit code 0 when ready |
+| `cdc-publisher -c publisher.toml check` | Tests SQL connectivity, CDC visibility, change-table permissions, capture job health, token acquisition, the landing zone and the mirror status; exit code 0 when ready |
 | `inventory` | Lists capture instances, keys, columns and whether each table can be published |
 | `run [--once]` | Publishes continuously; `--once` stops when every table is idle |
 | `status` | Prints `status.json` and every table state |
@@ -100,7 +112,7 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 
 ## Operations
 
-**Signals.** The log (`logs/publisher.jsonl`) has one JSON event per line. The main events are `batch.published` (rows, bytes, read and upload times, `latency_ms` from the newest commit, `oldest_latency_ms` from the oldest), `snapshot.chunk`, `table.retry`, `table.stopped`, `lock.acquired`, `lock.connection_lost`, `lock.busy`, `pending.recovered`, `capture.stalled` and `capture.recovered`. `state/status.json` is rewritten every 5 s with the lock state, capture health and per-table phase, last error and stop reason.
+**Signals.** The log (`logs/publisher.jsonl`) has one JSON event per line. The main events are `batch.published` (rows, bytes, read and upload times, `latency_ms` from the newest commit, `oldest_latency_ms` from the oldest), `snapshot.chunk`, `table.retry`, `table.stopped`, `lock.acquired`, `lock.connection_lost`, `lock.busy`, `pending.recovered`, `capture.stalled`, `capture.recovered`, `mirror.status`, `mirror.table_status`, `mirror.table_stale`, `mirror.table_caught_up`, `mirror.started` and `mirror.check_failed`. `state/status.json` is rewritten every 5 s with the lock state, capture health, mirror status and per-table phase, last error and stop reason.
 
 **Runbook.**
 
@@ -110,6 +122,9 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 | Publisher crash or host restart | The wrapper restarts it; the pending file is completed first | None |
 | OneLake or network outage | Retries with capped backoff; publishes the backlog in one batch when the endpoint returns | None |
 | Capture job stopped | `capture.stalled`; no new changes to publish | Start the job: `EXEC sys.sp_cdc_start_job @job_type = N'capture'` |
+| Fabric capacity paused | `table.retry` with HTTP 404 `CapacityNotActive`; nothing is lost | Resume the capacity. The mirror watch restarts replication if Fabric does not apply the backlog |
+| Mirrored database not applying files | `mirror.table_stale`, then `mirror.started` when the table is stuck | If `mirror_auto_start` is off, run **Start replication** in Fabric or call `startMirroring` |
+| Host deallocated and started again | The scheduled task starts at boot; `sql.unavailable` until the FCI is online, then the lock and the backlog | None |
 | DDL on a captured table | `table.stopped` for that table only | Review the change. Added columns are not captured until a new capture instance exists. Stop the task, run `resume`, start the task |
 | CDC retention gap | `table.stopped` with "run reload" | Stop the task, run `reload`, start the task. Extend CDC retention if the outage was planned |
 | Conflicting file in the landing zone | `table.stopped` | Investigate other writers; reload the table |

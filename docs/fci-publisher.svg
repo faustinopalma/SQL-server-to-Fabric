@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1440" height="780" viewBox="0 0 1440 780" role="img" aria-labelledby="title description">
   <title id="title">CDC publisher from a SQL Server FCI to a Fabric Open Mirroring item</title>
-  <desc id="description">The publisher runs as a scheduled task on the lab domain controller. It connects to the FCI through its virtual name, holds a SQL application lock, runs one worker per table that reads the CDC change tables, writes each Parquet file and a pending record to a local state directory, uploads it to the landing zone under a staging name, renames it to its sequence number and then commits the checkpoint. Fabric replicates the landing zone into mirrored Delta tables.</desc>
+  <desc id="description">The publisher runs as a scheduled task on the lab domain controller. It connects to the FCI through its virtual name, holds a SQL application lock, runs one worker per table that reads the CDC change tables, writes each Parquet file and a pending record to a local state directory, uploads it to the landing zone under a staging name, renames it to its sequence number and then commits the checkpoint. Fabric replicates the landing zone into mirrored Delta tables. The main loop reads the mirroring status through the Fabric REST API and restarts replication when files stay unapplied.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0L8 4 0 8Z" fill="#32647b" />
@@ -63,20 +63,21 @@
   <text class="section" x="540" y="130">cdc-publisher.exe on fmfci-dc</text>
   <text class="detail" x="540" y="150">Scheduled task CdcPublisher as SYSTEM, restarted by a wrapper</text>
   <g id="main">
-    <rect x="510" y="170" width="430" height="110" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
+    <rect x="510" y="170" width="430" height="120" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
     <text class="card-title" x="522" y="196">Main loop</text>
     <text class="detail" x="522" y="222">Renews the SQL application lock every 5 s</text>
     <text class="detail" x="522" y="241">Checks capture job health every 30 s</text>
-    <text class="detail" x="522" y="260">Writes state/status.json every 5 s</text>
+    <text class="detail" x="522" y="260">Mirror watch every 60 s: restarts a paused or stuck item</text>
+    <text class="detail" x="522" y="279">Writes state/status.json every 5 s</text>
   </g>
   <g id="worker">
-    <rect x="510" y="296" width="430" height="150" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
-    <text class="card-title" x="522" y="322">One worker per table</text>
-    <text class="detail" x="522" y="348">Snapshot: key-ordered chunks while writers run</text>
-    <text class="detail" x="522" y="367">Reconcile: inserts as upserts until copy end + margin</text>
-    <text class="detail" x="522" y="386">Stream: change rows up to the max LSN, whole transactions</text>
-    <text class="detail" x="522" y="405">Retries with jittered backoff; stops the table on DDL,</text>
-    <text class="detail" x="522" y="424">retention gap or a conflicting file</text>
+    <rect x="510" y="302" width="430" height="150" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
+    <text class="card-title" x="522" y="328">One worker per table</text>
+    <text class="detail" x="522" y="354">Snapshot: key-ordered chunks while writers run</text>
+    <text class="detail" x="522" y="373">Reconcile: inserts as upserts until copy end + margin</text>
+    <text class="detail" x="522" y="392">Stream: change rows up to the max LSN, whole transactions</text>
+    <text class="detail" x="522" y="411">Retries with jittered backoff; stops the table on DDL,</text>
+    <text class="detail" x="522" y="430">retention gap or a conflicting file</text>
   </g>
   <g id="state">
     <rect x="510" y="462" width="430" height="90" rx="10" fill="#f3f5f7" stroke="#b8c4cc" stroke-width="1" />
@@ -113,13 +114,15 @@
   </g>
   <path class="link" d="M430 235H508" />
   <text class="caption" x="455" y="226" text-anchor="middle">ODBC 18</text>
-  <path class="link" d="M430 370H508" />
+  <path class="link" d="M430 376H508" />
   <path class="control" d="M508 262H482V497H432" />
-  <path class="publish" d="M940 371H970V245H1018" />
+  <path class="publish" d="M940 377H970V245H1018" />
+  <path class="control" d="M940 198H955V395H1018" />
+  <text class="caption" x="970" y="191" text-anchor="middle">REST API</text>
   <text class="caption" x="994" y="236" text-anchor="middle" style="fill:#8a6bb8">HTTPS</text>
   <path class="link" d="M1205 320V338" />
   <path class="link" d="M1205 450V464" />
-  <path class="storage" d="M725 446V460" />
+  <path class="storage" d="M725 452V460" />
   <g id="sequence">
     <rect x="30" y="590" width="1380" height="170" rx="12" fill="#f6fbff" stroke="#91b9d5" />
     <text class="card-title" x="46" y="616">Publication sequence for every file</text>

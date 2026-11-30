@@ -157,12 +157,23 @@ Status of the [Rust publisher](publisher-rs/README.md) after the FCI lab tests i
 | Inventory | | I1: every CDC-enabled table or a list of names, no exclude rules. I2–I3: `inventory` reports capture instance, start LSN, keys, columns, projected types and the reasons a table cannot be published; no row or size estimates | I4, I5 |
 | Initial load | L1, L2, L4, L5, L7 | L3: one key-ordered reader per table, tables in parallel, no parallel chunks within a table | L6 |
 | Change streaming | C1 (reads `cdc.<instance>_CT` directly, in the same order), C2, C3, C6 | C4: one ordered stream per table with every table in parallel, no global concurrency or memory limit. C5: row limit and pause between batches, no byte limit or table classes. C8: each batch logs the commit time of its newest and oldest change | C7 |
-| Publication | P1–P6 | | P7 |
+| Publication | P1–P6 | P7: the mirror watch reads the item and table status and `lastSyncDateTime`, flags tables whose files are not applied and restarts replication; it does not report processed counts or table error details | |
 | Data types | T3 | T1: mapping documented and unit-tested, `time` is published as a string. T2: `datetimeoffset` is normalised to UTC without an offset column | T4, T5 |
 | Schema evolution | D1 | D3: the table stops on any DDL; `resume` continues with the old column set and `reload` reseeds it | D2, D4 |
 | State and availability | R1, R2, R4 | | R3: the state directory is local |
 | Retention and validation | V1 | V3: parity is checked by a lab script (row counts and sums on SQL Server and the SQL analytics endpoint) | V2, V4 |
 | Operations | O5 (managed identity), O7 | O1: single binary with TOML configuration, run as a scheduled task with a restart wrapper. O2: `check`, `inventory`, `run`, `status`, `resume`, `reload`; no `plan`, `validate` or `drain`. O3: structured JSON logs, no metrics endpoint. O4: `status.json` rewritten every 5 s | O6 |
+
+Measured against the [performance targets](#11-performance-targets) at the scale of the lab (F2 capacity, two tables, 9,300 row changes per second at most):
+
+| Metric | Lab result | Against the target |
+|---|---|---|
+| Publisher latency | 1–2.5 s per batch at light load; p95 2.3 s, max 3.0 s at 9,300 row changes per second | Met |
+| End-to-end latency | `LoadEvents` p95 111 s at light load and 117 s at 200 transactions per second | Not met at F2; the Fabric apply share dominates |
+| Recovery after FCI failover | Publishing resumed about 1 s after the instance was online; no loss, no duplicate, no reseed | Met |
+| Publisher restart | Lock and SQL connection within 150 ms of process start | Met |
+| Load on SQL Server | SQL Server CPU 18% average under stress against 39–40% with native mirroring | Publisher share not isolated; lower than native mirroring |
+| Sustained throughput, initial load, scale, endurance | 9,300 row changes per second for 15 minutes; 21 million rows in 30 s; two tables; no soak | Not measured at the target scale |
 
 ## Sources
 
