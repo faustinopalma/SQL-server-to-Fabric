@@ -15,7 +15,8 @@ OPEN instances;
 FETCH NEXT FROM instances INTO @instance;
 WHILE @@FETCH_STATUS = 0
 BEGIN
-    IF @lsn > sys.fn_cdc_get_min_lsn(@instance)
+    -- Equal LSNs still run: an interrupted earlier pass has already moved the low-water mark but left rows to delete.
+    IF @lsn >= sys.fn_cdc_get_min_lsn(@instance)
         EXEC sys.sp_cdc_cleanup_change_table @capture_instance = @instance, @low_water_mark = @lsn, @threshold = 20000;
     FETCH NEXT FROM instances INTO @instance;
 END
