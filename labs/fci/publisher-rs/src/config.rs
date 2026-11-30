@@ -89,6 +89,8 @@ pub struct Publisher {
     pub mirror_auto_start: bool,
     #[serde(default = "default_mirror_stale")]
     pub mirror_stale_alert_s: u64,
+    #[serde(default = "default_endpoint_refresh")]
+    pub endpoint_refresh_s: u64,
 }
 
 impl Default for Publisher {
@@ -120,6 +122,7 @@ fn default_capture_alert() -> u64 { 120 }
 fn default_fabric_api() -> String { "https://api.fabric.microsoft.com/v1".into() }
 fn default_mirror_watch() -> u64 { 60 }
 fn default_mirror_stale() -> u64 { 600 }
+fn default_endpoint_refresh() -> u64 { 60 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {

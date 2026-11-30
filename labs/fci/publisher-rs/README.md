@@ -31,7 +31,8 @@ After a crash the pending record is replayed first: if the final file exists wit
 
 - unapplied files older than `mirror_stale_alert_s` raise `mirror.table_stale`, and `mirror.table_caught_up` follows when Fabric passes them;
 - a table is stuck when it is stale and its `lastSyncDateTime` has not changed for `mirror_stale_alert_s` either, so a large table that merges minutes apart is not treated as stuck;
-- when the item is `Paused`, or `Running` with a stuck table, and `mirror_auto_start` is on, the publisher calls `startMirroring` (`mirror.started` with the reason), at most every 5 minutes and only while it holds the SQL lock.
+- when the item is `Paused`, or `Running` with a stuck table, and `mirror_auto_start` is on, the publisher calls `startMirroring` (`mirror.started` with the reason), at most every 5 minutes and only while it holds the SQL lock;
+- when a table's `lastSyncDateTime` has moved and `endpoint_refresh_s` has elapsed since the previous request, the publisher calls [`refreshMetadata`](https://learn.microsoft.com/rest/api/fabric/sqlendpoint/items/refresh-sql-endpoint-metadata) on the SQL analytics endpoint of the item (`endpoint.refreshed` with the per-table result), on a separate thread and only while it holds the SQL lock. The endpoint ID is read once from the item properties (`endpoint.found`).
 
 The watch needs the workspace and item IDs in `target.landing_zone`; with names it logs `mirror.watch_disabled`. It exists because Fabric did not resume replication on its own after a capacity pause in the [lab tests](../publisher-results.md#capacity-pause-and-full-lab-shutdown).
 
@@ -96,6 +97,7 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 | `publisher.mirror_watch_s` | `60` | Interval of the mirror watch; `0` disables it |
 | `publisher.mirror_auto_start` | `true` | Call `startMirroring` when the item is `Paused` or a table is stuck |
 | `publisher.mirror_stale_alert_s` | `600` | Age of unapplied files that raises `mirror.table_stale`; with no sync change for as long, the table is stuck |
+| `publisher.endpoint_refresh_s` | `60` | Minimum interval between `refreshMetadata` calls on the SQL analytics endpoint after Fabric applies changes; `0` disables them |
 
 ## Commands
 

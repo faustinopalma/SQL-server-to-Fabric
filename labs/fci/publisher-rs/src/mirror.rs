@@ -6,6 +6,8 @@ use chrono::{DateTime, Utc};
 use reqwest::blocking::Client;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Minimum time between two automatic `startMirroring` calls.
@@ -17,7 +19,8 @@ const START_INTERVAL: Duration = Duration::from_secs(300);
 /// never applies.
 pub struct MirrorWatch {
     http: Client,
-    auth: TokenSource,
+    auth: Arc<TokenSource>,
+    workspace_api: String,
     base: String,
     auto_start: bool,
     stale_s: i64,
@@ -25,6 +28,20 @@ pub struct MirrorWatch {
     failing: bool,
     last_start: Option<Instant>,
     tables: BTreeMap<String, TableWatch>,
+    endpoint: EndpointRefresh,
+}
+
+/// Asks the SQL analytics endpoint to sync its metadata after Fabric applies new changes. Without it the endpoint
+/// syncs on its own schedule, which under sustained load fell several minutes behind the mirrored tables.
+struct EndpointRefresh {
+    every: Option<Duration>,
+    id: Option<String>,
+    lookup_failing: bool,
+    last: Option<Instant>,
+    /// `lastSyncDateTime` of every table when the last refresh was requested.
+    synced: Vec<Option<DateTime<Utc>>>,
+    busy: Arc<AtomicBool>,
+    failing: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -81,17 +98,125 @@ impl MirrorWatch {
             return Ok(None);
         }
         let http = Client::builder().timeout(Duration::from_secs(cfg.target.http_timeout_s)).build()?;
+        let workspace_api = format!("{}/workspaces/{ws}", cfg.target.fabric_api.trim_end_matches('/'));
+        let every = cfg.publisher.endpoint_refresh_s;
         Ok(Some(MirrorWatch {
             http,
-            auth: TokenSource::new(&cfg.target.auth, cfg.target.client_id.clone(), FABRIC)?,
-            base: format!("{}/workspaces/{ws}/mirroredDatabases/{item}", cfg.target.fabric_api.trim_end_matches('/')),
+            auth: Arc::new(TokenSource::new(&cfg.target.auth, cfg.target.client_id.clone(), FABRIC)?),
+            base: format!("{workspace_api}/mirroredDatabases/{item}"),
+            workspace_api,
             auto_start: cfg.publisher.mirror_auto_start,
             stale_s: cfg.publisher.mirror_stale_alert_s as i64,
             status: None,
             failing: false,
             last_start: None,
             tables: BTreeMap::new(),
+            endpoint: EndpointRefresh {
+                every: (every > 0).then(|| Duration::from_secs(every)),
+                id: None,
+                lookup_failing: false,
+                last: None,
+                synced: Vec::new(),
+                busy: Arc::new(AtomicBool::new(false)),
+                failing: Arc::new(AtomicBool::new(false)),
+            },
         }))
+    }
+
+    /// Returns the SQL analytics endpoint ID of the mirrored database, read once from the item properties.
+    fn endpoint_id(&mut self) -> Option<String> {
+        if self.endpoint.id.is_none() {
+            let r = self.auth.token().and_then(|token| {
+                let r = self.http.get(&self.base).bearer_auth(token).send().context("Fabric API item request failed")?;
+                let status = r.status().as_u16();
+                let text = r.text().unwrap_or_default();
+                if status == 401 {
+                    self.auth.invalidate();
+                }
+                if !(200..300).contains(&status) {
+                    bail!("Fabric API item request failed: HTTP {status} {}", text.chars().take(300).collect::<String>());
+                }
+                let v: Value = serde_json::from_str(&text).context("invalid JSON from Fabric API")?;
+                match v.pointer("/properties/sqlEndpointProperties/id").and_then(Value::as_str) {
+                    Some(id) if !id.is_empty() => Ok(id.to_string()),
+                    _ => bail!("the mirrored database has no SQL analytics endpoint yet"),
+                }
+            });
+            match r {
+                Ok(id) => {
+                    info!("endpoint.found", "sql_endpoint_id": id);
+                    self.endpoint.id = Some(id);
+                    self.endpoint.lookup_failing = false;
+                }
+                Err(e) => {
+                    if !self.endpoint.lookup_failing {
+                        warn!("endpoint.lookup_failed", "error": crate::log::chain(&e));
+                        self.endpoint.lookup_failing = true;
+                    }
+                }
+            }
+        }
+        self.endpoint.id.clone()
+    }
+
+    /// Requests `refreshMetadata` on the SQL analytics endpoint when a table's last sync moved since the previous
+    /// request and `endpoint_refresh_s` has elapsed. The call runs on its own thread so a slow response cannot delay
+    /// the lock keeper.
+    fn refresh_endpoint(&mut self) -> Value {
+        let Some(every) = self.endpoint.every else { return Value::Null };
+        let synced: Vec<_> = self.tables.values().map(|w| w.last_sync).collect();
+        let due = synced.iter().any(Option::is_some)
+            && synced != self.endpoint.synced
+            && self.endpoint.last.is_none_or(|t| t.elapsed() >= every)
+            && !self.endpoint.busy.load(Ordering::SeqCst);
+        if !due {
+            return json!({ "requested": false });
+        }
+        let Some(id) = self.endpoint_id() else { return json!({ "requested": false, "error": "endpoint ID unknown" }) };
+        self.endpoint.last = Some(Instant::now());
+        self.endpoint.synced = synced;
+        self.endpoint.busy.store(true, Ordering::SeqCst);
+        let (http, auth) = (self.http.clone(), self.auth.clone());
+        let (busy, failing) = (self.endpoint.busy.clone(), self.endpoint.failing.clone());
+        let url = format!("{}/sqlEndpoints/{id}/refreshMetadata", self.workspace_api);
+        let spawned = std::thread::Builder::new().name("endpoint-refresh".into()).spawn(move || {
+            let started = Instant::now();
+            let r = auth.token().and_then(|token| {
+                let r = http.post(&url).bearer_auth(token).header("Content-Type", "application/json").body("{}").send()
+                    .context("Fabric API refreshMetadata request failed")?;
+                let status = r.status().as_u16();
+                let text = r.text().unwrap_or_default();
+                if status == 401 {
+                    auth.invalidate();
+                }
+                if !(200..300).contains(&status) {
+                    bail!("Fabric API refreshMetadata failed: HTTP {status} {}", text.chars().take(300).collect::<String>());
+                }
+                Ok((status, text))
+            });
+            let ms = started.elapsed().as_millis() as u64;
+            match r {
+                Ok((status, text)) => {
+                    // 200 returns the per-table sync result; 202 means the refresh continues as a long-running operation.
+                    let tables: BTreeMap<String, String> = serde_json::from_str::<Value>(&text).ok()
+                        .and_then(|v| v["value"].as_array().cloned()).into_iter().flatten()
+                        .map(|t| (t["tableName"].as_str().unwrap_or_default().to_string(), t["status"].as_str().unwrap_or_default().to_string()))
+                        .collect();
+                    info!("endpoint.refreshed", "http": status, "ms": ms, "tables": tables);
+                    failing.store(false, Ordering::SeqCst);
+                }
+                Err(e) => {
+                    if !failing.swap(true, Ordering::SeqCst) {
+                        warn!("endpoint.refresh_failed", "ms": ms, "error": crate::log::chain(&e));
+                    }
+                }
+            }
+            busy.store(false, Ordering::SeqCst);
+        });
+        if spawned.is_err() {
+            self.endpoint.busy.store(false, Ordering::SeqCst);
+        }
+        json!({ "requested": true })
     }
 
     fn post(&self, action: &str) -> Result<Value> {
@@ -153,7 +278,8 @@ impl MirrorWatch {
                 }
             }
         }
-        json!({ "status": status, "started": started, "tables": tables })
+        let endpoint = if may_start { self.refresh_endpoint() } else { Value::Null };
+        json!({ "status": status, "started": started, "tables": tables, "endpoint_refresh": endpoint })
     }
 
     fn check_tables(&mut self, v: &Value, published: &BTreeMap<String, Value>) -> (Value, Vec<String>) {

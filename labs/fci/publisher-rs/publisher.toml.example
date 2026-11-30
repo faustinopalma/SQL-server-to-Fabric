@@ -36,3 +36,4 @@ capture_alert_s = 120               # warn (capture.stalled) when the CDC captur
 mirror_watch_s = 60                 # check the mirrored database through the Fabric REST API (0 disables)
 mirror_auto_start = true            # call startMirroring when the item is Paused, or Running with a table stuck (for example after a capacity pause)
 mirror_stale_alert_s = 600          # warn (mirror.table_stale) when published changes stay unapplied for this long; a table is stuck when its last sync has not moved for this long either
+endpoint_refresh_s = 60             # after Fabric applies changes, call refreshMetadata on the SQL analytics endpoint at most this often (0 disables)
