@@ -187,6 +187,18 @@ function Get-ArmHeaders {
     if ($LASTEXITCODE -ne 0 -or !$token) { throw 'Could not obtain an Azure management token.' }
     @{ Authorization = "Bearer $token" }
 }
+# ARM occasionally answers 5xx or 429 for a minute; the guest job keeps running, so retry instead of failing the phase.
+function Invoke-ArmRetry([scriptblock]$Call) {
+    for ($attempt = 1; ; $attempt++) {
+        try { return & $Call } catch {
+            $status = $_.Exception.Response.StatusCode
+            $transient = !$status -or [int]$status -ge 500 -or [int]$status -eq 429
+            if (!$transient -or $attempt -ge 20) { throw }
+            Write-Warning "ARM call failed ($(if ($status) { [int]$status } else { 'network' })), retry $attempt in 15 s."
+            Start-Sleep -Seconds 15
+        }
+    }
+}
 $headers = Get-ArmHeaders
 $tokenClock = [Diagnostics.Stopwatch]::StartNew()
 $uri = "https://management.azure.com/subscriptions/$($config.subscription)/resourceGroups/$($config.resourceGroup)/providers/Microsoft.Compute/virtualMachines/$vm/runCommands/fci$Phase`?api-version=2024-07-01"
@@ -200,13 +212,13 @@ $properties = @{
     timeoutInSeconds = 1800
 }
 $body = @{ location = $config.location; properties = $properties } | ConvertTo-Json -Depth 6
-$null = Invoke-RestMethod $uri -Method Put -Headers $headers -ContentType 'application/json' -Body $body
+$null = Invoke-ArmRetry { Invoke-RestMethod $uri -Method Put -Headers $headers -ContentType 'application/json' -Body $body }
 $deadline = [DateTime]::UtcNow.AddMinutes(31)
 do {
     Start-Sleep -Seconds 5
     # Azure CLI can hand out a cached token close to expiry; long phases outlive it.
     if ($tokenClock.Elapsed.TotalMinutes -gt 5) { $headers = Get-ArmHeaders; $tokenClock.Restart() }
-    $result = Invoke-RestMethod "$uri&`$expand=instanceView" -Headers $headers
+    $result = Invoke-ArmRetry { Invoke-RestMethod "$uri&`$expand=instanceView" -Headers $headers }
     $view = $result.properties.instanceView
     if ($view.executionState -in 'Succeeded','Failed','Canceled','TimedOut') { break }
     if ($result.properties.provisioningState -eq 'Failed' -and !$view) {
