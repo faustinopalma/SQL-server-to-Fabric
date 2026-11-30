@@ -50,6 +50,8 @@ pub struct Target {
     pub partner_name: String,
     #[serde(default = "default_http_timeout")]
     pub http_timeout_s: u64,
+    #[serde(default = "default_fabric_api")]
+    pub fabric_api: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -81,6 +83,12 @@ pub struct Publisher {
     pub max_backoff_s: u64,
     #[serde(default = "default_capture_alert")]
     pub capture_alert_s: u64,
+    #[serde(default = "default_mirror_watch")]
+    pub mirror_watch_s: u64,
+    #[serde(default = "yes")]
+    pub mirror_auto_start: bool,
+    #[serde(default = "default_mirror_stale")]
+    pub mirror_stale_alert_s: u64,
 }
 
 impl Default for Publisher {
@@ -109,6 +117,9 @@ fn default_on_ddl() -> String { "stop".into() }
 fn default_reconcile_margin() -> i64 { 5 }
 fn default_max_backoff() -> u64 { 30 }
 fn default_capture_alert() -> u64 { 120 }
+fn default_fabric_api() -> String { "https://api.fabric.microsoft.com/v1".into() }
+fn default_mirror_watch() -> u64 { 60 }
+fn default_mirror_stale() -> u64 { 600 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Config> {
@@ -156,6 +167,9 @@ impl Config {
         }
         if p.max_backoff_s == 0 {
             bail!("publisher.max_backoff_s must be positive");
+        }
+        if p.mirror_watch_s > 0 && !self.target.fabric_api.starts_with("https://") {
+            bail!("target.fabric_api must start with https://");
         }
         if p.tables.is_empty() {
             bail!("publisher.tables must list tables or contain \"*\"");

@@ -18,6 +18,7 @@ landing_zone = "https://onelake.dfs.fabric.microsoft.com/<workspace-id>/<item-id
 auth = "msi"                        # msi (managed identity) | cli (az login) | env (ONELAKE_ACCESS_TOKEN)
 partner_name = "cdc-publisher-lab"
 http_timeout_s = 120
+fabric_api = "https://api.fabric.microsoft.com/v1"   # used by the mirror watch
 
 [publisher]
 state_dir = "state"
@@ -32,3 +33,6 @@ on_ddl = "stop"                     # stop | continue
 reconcile_margin_s = 5
 max_backoff_s = 30                  # retry backoff doubles from 1 s up to this cap, with jitter
 capture_alert_s = 120               # warn (capture.stalled) when the CDC capture job has not scanned the log for this long
+mirror_watch_s = 60                 # check the mirrored database through the Fabric REST API (0 disables)
+mirror_auto_start = true            # call startMirroring when the item is Paused (for example after a capacity pause)
+mirror_stale_alert_s = 600          # warn (mirror.table_stale) when published changes stay unapplied for this long

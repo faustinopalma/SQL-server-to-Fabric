@@ -4,6 +4,7 @@ mod config;
 mod fault;
 mod lock;
 mod log;
+mod mirror;
 mod onelake;
 mod output;
 mod sql;
@@ -89,7 +90,7 @@ fn real_main(cli: Cli) -> Result<i32> {
 }
 
 fn lake(cfg: &Config) -> Result<(Arc<auth::TokenSource>, OneLake)> {
-    let auth = Arc::new(auth::TokenSource::new(&cfg.target.auth, cfg.target.client_id.clone())?);
+    let auth = Arc::new(auth::TokenSource::new(&cfg.target.auth, cfg.target.client_id.clone(), auth::STORAGE)?);
     let lake = OneLake::new(&cfg.target.landing_zone, auth.clone(), cfg.target.http_timeout_s)?;
     Ok((auth, lake))
 }
@@ -143,6 +144,15 @@ fn check(cfg: &Config) -> Result<i32> {
     match lake(cfg) {
         Ok((auth, lake)) => match auth.token() {
             Ok(_) => {
+                match mirror::MirrorWatch::new(cfg, &lake.item_root) {
+                    Ok(Some(mut w)) => {
+                        report.insert("mirror".into(), w.check(false, &BTreeMap::new()));
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        report.insert("mirror".into(), json!({ "error": log::chain(&e) }));
+                    }
+                }
                 report.insert("token_expires_utc".into(), json!(auth.expiry().and_then(|e| chrono::DateTime::from_timestamp(e, 0)).map(|d| d.to_rfc3339())));
                 match lake.head(&lake.landing) {
                     Ok(Some(h)) => {
@@ -321,6 +331,7 @@ fn write_status(sh: &Shared) {
         "version": VERSION,
         "lock_held": sh.lock_ok.load(Ordering::SeqCst),
         "capture": sh.capture.lock().unwrap().clone(),
+        "mirror": sh.mirror.lock().unwrap().clone(),
         "tables": tables,
     });
     let _ = state::atomic_write(&sh.cfg.publisher.state_dir.join("status.json"), v.to_string().as_bytes());
@@ -330,6 +341,7 @@ fn run(cfg: Config, once: bool) -> Result<i32> {
     let _local = lock::LocalLock::acquire(&cfg.publisher.state_dir)?;
     let (_, lake) = lake(&cfg)?;
     let resource = format!("cdc-publisher/{}", &sha256_hex(lake.landing.as_bytes())[..16]);
+    let mut mirror_watch = mirror::MirrorWatch::new(&cfg, &lake.item_root)?;
     let sh = Arc::new(Shared {
         cfg: cfg.clone(),
         lake,
@@ -338,6 +350,7 @@ fn run(cfg: Config, once: bool) -> Result<i32> {
         partner_done: AtomicBool::new(false),
         status: Mutex::new(BTreeMap::new()),
         capture: Mutex::new(serde_json::Value::Null),
+        mirror: Mutex::new(serde_json::Value::Null),
     });
     {
         let s = sh.clone();
@@ -382,6 +395,8 @@ fn run(cfg: Config, once: bool) -> Result<i32> {
     let mut last_status = Instant::now() - Duration::from_secs(10);
     let mut watch = capture::CaptureWatch::new(cfg.publisher.capture_alert_s);
     let mut last_capture = Instant::now() - Duration::from_secs(60);
+    let mirror_every = Duration::from_secs(cfg.publisher.mirror_watch_s.max(1));
+    let mut last_mirror = Instant::now();
     while !handles.iter().all(|h| h.is_finished()) {
         if last_lock.elapsed() >= Duration::from_secs(5) {
             keeper.maintain(&cfg, &sh);
@@ -392,6 +407,13 @@ fn run(cfg: Config, once: bool) -> Result<i32> {
                 *sh.capture.lock().unwrap() = watch.check(c);
             }
             last_capture = Instant::now();
+        }
+        if let Some(w) = mirror_watch.as_mut() {
+            if last_mirror.elapsed() >= mirror_every {
+                let published = sh.status.lock().unwrap().clone();
+                *sh.mirror.lock().unwrap() = w.check(sh.lock_ok.load(Ordering::SeqCst), &published);
+                last_mirror = Instant::now();
+            }
         }
         if last_status.elapsed() >= Duration::from_secs(5) {
             write_status(&sh);

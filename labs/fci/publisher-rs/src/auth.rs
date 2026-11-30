@@ -5,22 +5,26 @@ use std::sync::Mutex;
 pub struct TokenSource {
     mode: String,
     client_id: Option<String>,
+    resource: &'static str,
     http: reqwest::blocking::Client,
     cache: Mutex<Option<(String, i64)>>,
 }
 
-const RESOURCE: &str = "https://storage.azure.com/";
+/// Audience of OneLake (DFS) tokens.
+pub const STORAGE: &str = "https://storage.azure.com/";
+/// Audience of Fabric REST API tokens.
+pub const FABRIC: &str = "https://api.fabric.microsoft.com/";
 
 impl TokenSource {
-    pub fn new(mode: &str, client_id: Option<String>) -> Result<TokenSource> {
+    pub fn new(mode: &str, client_id: Option<String>, resource: &'static str) -> Result<TokenSource> {
         let http = reqwest::blocking::Client::builder()
             .no_proxy()
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
-        Ok(TokenSource { mode: mode.to_string(), client_id, http, cache: Mutex::new(None) })
+        Ok(TokenSource { mode: mode.to_string(), client_id, resource, http, cache: Mutex::new(None) })
     }
 
-    /// Returns a cached Storage-audience token, refreshing it five minutes before expiry.
+    /// Returns a cached token for the configured audience, refreshing it five minutes before expiry.
     pub fn token(&self) -> Result<String> {
         let now = chrono::Utc::now().timestamp();
         if let Some((t, exp)) = self.cache.lock().unwrap().as_ref() {
@@ -47,7 +51,7 @@ impl TokenSource {
             "msi" => {
                 let mut url = format!(
                     "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource={}",
-                    "https%3A%2F%2Fstorage.azure.com%2F"
+                    crate::onelake::enc_path(self.resource).replace('/', "%2F")
                 );
                 if let Some(c) = &self.client_id {
                     url.push_str(&format!("&client_id={c}"));
@@ -61,7 +65,7 @@ impl TokenSource {
                 body["access_token"].as_str().context("IMDS response has no access_token")?.to_string()
             }
             "cli" => {
-                let args = ["account", "get-access-token", "--resource", RESOURCE, "--query", "accessToken", "-o", "tsv"];
+                let args = ["account", "get-access-token", "--resource", self.resource, "--query", "accessToken", "-o", "tsv"];
                 let out = if cfg!(windows) {
                     std::process::Command::new("cmd").arg("/C").arg("az").args(args).output()
                 } else {
@@ -73,7 +77,10 @@ impl TokenSource {
                 }
                 String::from_utf8(out.stdout)?.trim().to_string()
             }
-            _ => std::env::var("ONELAKE_ACCESS_TOKEN").context("ONELAKE_ACCESS_TOKEN is not set")?.trim().to_string(),
+            _ => {
+                let var = if self.resource == FABRIC { "FABRIC_ACCESS_TOKEN" } else { "ONELAKE_ACCESS_TOKEN" };
+                std::env::var(var).with_context(|| format!("{var} is not set"))?.trim().to_string()
+            }
         };
         if t.is_empty() {
             bail!("empty access token");
