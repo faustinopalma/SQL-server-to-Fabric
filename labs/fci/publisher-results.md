@@ -14,7 +14,9 @@ These tests ran the [Rust CDC publisher](publisher-rs/README.md) against the two
 - Capacity pauses and a full lab shutdown lost nothing. After a capacity resume Fabric did not apply new files until replication was started again; the publisher now detects this through the Fabric REST API and restarts replication itself.
 - The publisher adds 1–3 seconds per batch, also under stress. At light load `LoadEvents` rows reached the SQL analytics endpoint after about 55 seconds at the median.
 - Under the sustained stress load of the native runs, about 200 transactions per second, freshness was much better than with native mirroring: `LoadEvents` p50 / p95 31 / 117 s against 145–160 / 270–297 s, and `Orders` 33 / 119 s against 938 / 1,121 s. SQL Server CPU fell from about 40% to 18%.
-- The tests found five defects, all fixed and retested.
+- The planned move, owner loss and three-move scenarios under the same load were transparent too: the publisher took its lock again as soon as the instance was online on the other node, and `LoadEvents` p95 stayed between 98 and 360 seconds against 488–735 seconds with native mirroring. No `Orders` backlog was left to drain after any run.
+- Over a series of stress runs the SQL analytics endpoint fell up to six minutes behind the mirrored tables. The publisher now asks the endpoint to refresh its metadata after Fabric applies changes; in a repeat of the worst run the endpoint lag fell from 152 to 3 seconds at the median.
+- The tests found six defects, all fixed and retested.
 
 ## Environment
 
@@ -22,7 +24,7 @@ These tests ran the [Rust CDC publisher](publisher-rs/README.md) against the two
 |---|---|
 | Source | SQL Server 2022 Developer FCI, two `Standard_D2s_v5` nodes, shared Premium SSD, database `FciMirrorLab` with CDC on `dbo.Orders` and `dbo.LoadEvents`, capture polling 1 s |
 | Publisher | `cdc-publisher.exe` built by CI, scheduled task as SYSTEM on the domain controller (`Standard_D2s_v5`), ODBC Driver 18, managed identity with workspace Contributor |
-| Configuration | `batch_window_ms` 2000, `max_rows_per_file` 100,000, `snapshot_chunk_rows` 500,000, `max_backoff_s` 30, `capture_alert_s` 120; for the capacity tests also `mirror_watch_s` 60, `mirror_stale_alert_s` 600 |
+| Configuration | `batch_window_ms` 2000, `max_rows_per_file` 100,000, `snapshot_chunk_rows` 500,000, `max_backoff_s` 30, `capture_alert_s` 120; from the capacity tests also `mirror_watch_s` 60, `mirror_stale_alert_s` 600; in the last stress run also `endpoint_refresh_s` 60 |
 | Fabric | F2 capacity, Open Mirroring item `FciPublisher`; the native mirror of the same database was paused during these tests |
 | Workload | `Workload` phase of `Invoke-FciGuest.ps1`: paced inserts, updates and deletes on `Orders`, one `LoadEvents` row per operation, 2–20 operations per second; stress tests used the [stress harness](../stress/README.md) |
 | Measurement | Publisher log `batch.published` (`latency_ms` from the newest commit in the batch), the Fabric watcher for `LoadEvents` visibility, `Measure-FciLanding.ps1` for OneLake landing, and parity aggregates |
@@ -96,11 +98,34 @@ The publisher ran the `Sustained` scenario of the [stress harness](../stress/REA
 - **Freshness.** `LoadEvents` reached the SQL analytics endpoint four to five times sooner at the median and more than twice as soon at the 95th percentile. The difference is largest on `Orders`, which carries 98% of the changes: probes were visible after 33 s at the median against 15 minutes in the native run, and every probe was visible within 163 s, so no `Orders` drain followed the load.
 - **Source load.** SQL Server CPU halved and the IOPS peaks fell by half. The publisher reads each change table once, as an LSN range in clustered-index order, on the instance itself; native mirroring reads the change tables by key through the gateway. The publisher's own cost moved to its host: 16% average CPU on a 2-vCPU VM.
 - **Fabric ingestion.** The publisher wrote 782 files in 15 minutes, one per table about every 2.4 seconds, with 21,500 `Orders` rows per file on average. Fabric merged them in 14 batches, never more than 61 seconds apart, so the interval between batches stayed short even at 9,300 row changes per second.
-- **Errors.** No retry, no client outage, no publisher error. The workload ran on one node; failover under stress was covered by the native runs and, for the publisher, by the planned-move and node-loss tests at lower rates.
+- **Errors.** No retry, no client outage, no publisher error. The workload ran on one node; failovers under the same load are in the [next section](#fault-scenarios-under-stress-compared-with-native-mirroring).
 
 Parity was exact after the run. An automation in the subscription paused the capacity four minutes after the load ended, so the final check ran after the capacity was resumed; see [Capacity pause and full lab shutdown](#capacity-pause-and-full-lab-shutdown).
 
-## Defects found and fixed
+A repeat of the `Sustained` scenario at the start of the fault series gave 196 transactions per second, `LoadEvents` p50 / p95 / max 40 / 71 / 104 s, `Orders` probes 47 / 128 / 172 s with 1,768 of 1,768 seen, SQL Server CPU 17%, no retry and exact parity.
+
+## Fault scenarios under stress compared with native mirroring
+
+The publisher then ran the `Planned`, `Loss` and `Repeated` scenarios of the [stress harness](../stress/README.md) with the same load: 250 transactions per second offered, 4 streams, 20 rows per transaction, 900 seconds, first fault at +300 s. `Loss` stopped the owner VM without a guest shutdown for 300 s; `Repeated` moved the instance three times, 180 s apart. The CDC change tables were cleaned before the series and grew through it; the native `Planned` and `Loss` runs ran on change tables that had grown for several runs, the native `Repeated` run on cleaned ones. The last column repeats `Repeated` with the endpoint refresh described below.
+
+| Measure | Planned, publisher | Planned, native | Owner lost, publisher | Owner lost, native | Three moves, publisher | Three moves, native | Three moves, publisher with endpoint refresh |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Transactions/s | 204 | 143 | 193 | 147 | 193 | 177 | 191 |
+| Longest client outage | 24.9 s | 53.8 s | 57.1 s | 64 s | 25.2 s | 28.3 s | 28.2 s |
+| Retries (all succeeded, no duplicates) | 78 | 288 | 127 | – | 270 | 253 | 273 |
+| Peak CDC capture lag | 32 s | 54 s | 58 s | 86 s | 49 s | 29 s | 4.5 s |
+| Longest gap between publisher files | 36 s | – | 56 s | – | 51 s | – | 30 s |
+| OneLake landing p50 / p95 | 39 / 77 s | – | 41 / 107 s | – | 37 / 68 s | – | 42 / 95 s |
+| Fabric batches / longest gap between batches | 15 / 66 s | – / 473 s | 14 / 63 s | – | 16 / 90 s | – | 15 / 61 s |
+| Landing to SQL analytics endpoint p50 / max | 18 / 136 s | – | 42 / 102 s | – | 153 / 381 s | – | 3 / 48 s |
+| `LoadEvents` to endpoint p50 / p95 / max | 58 / 158 / 213 s | 365 / 596 / 638 s | 85 / 186 / 223 s | 414 / 735 / 803 s | 202 / 360 / 401 s | 255 / 488 / 526 s | 38 / 98 / 133 s |
+| `Orders` probe to endpoint p50 / p95 / max | 62 / 163 / 217 s | – | 90 / 190 / 226 s | – | 213 / 365 / 406 s | 1,091 / 1,465 / 1,502 s | 45 / 142 / 178 s |
+| `Orders` drain after the load ended | none | 14 min | none | about 30 min | none | 11.2 min | none |
+
+- **Failover.** Each fault cost the publisher the instance outage and nothing more. It lost its SQL connection and application lock when the instance began to shut down or the VM stopped, retried with backoff, and took the lock again on the new owner as soon as the instance accepted connections: 12–27 seconds after losing it in the moves, 56 seconds after the VM stopped. The longest gap between published files matched the time CDC capture needed to catch up on the new node. Every run ended with exact parity and no reseed.
+- **Freshness.** `LoadEvents` p95 stayed between 98 and 190 seconds in every run except the three-move run before the endpoint refresh, which reached 360 seconds, against 488–735 seconds with native mirroring. Every `Orders` probe was visible within 7 minutes, and within 3 minutes with the refresh; native mirroring needed 11–30 minutes after the load to drain `Orders`.
+- **Endpoint metadata sync.** Across the four runs without the refresh, the median lag between OneLake landing and the SQL analytics endpoint rose from 4 to 18, 42 and 153 seconds, while landing stayed at 36–41 seconds and Fabric kept applying both tables about every 60 seconds. In the three-move run `lastSyncDateTime` advanced every minute, yet new rows reached the endpoint only about every 6 minutes. The endpoint synchronizes its metadata from the mirrored Delta tables on its own schedule, and that schedule fell behind; the F2 capacity exposes no metrics to Azure Monitor, so the cause could not be measured here. The publisher now calls the [`refreshMetadata`](https://learn.microsoft.com/rest/api/fabric/sqlendpoint/items/refresh-sql-endpoint-metadata) API of the endpoint after `lastSyncDateTime` moves, at most every `endpoint_refresh_s`. In the repeat of the three-move run it made 12 calls during the load, each answered in 4–6 seconds with `Success` for both tables, and the endpoint lag fell to 3 seconds at the median. The capacity units these calls consume were not measured.
+- **Native mirroring.** The same API serves any mirrored database, so a scheduled caller could refresh the endpoint of a native mirror as well; this was not tested.
 
 ## Defects found and fixed
 
@@ -111,8 +136,9 @@ Parity was exact after the run. An automation in the subscription paused the cap
 | Second instance | Workers loaded or created state before checking the application lock and kept in-memory state while another instance held it | The lock check comes first; a worker that loses the lock drops its state and reloads it from disk |
 | Capture job stopped | No signal when the CDC capture job stopped: the publisher simply saw no changes | Capture health check every 30 s from `sys.dm_cdc_log_scan_sessions`, `capture.stalled` and `capture.recovered` events, health in `status.json` and in `check` |
 | Capacity pause | After a capacity resume Fabric did not apply new files, either `Paused` or `Running` with `lastSyncDateTime` standing still, and the publisher kept publishing files that Fabric did not apply | Mirror watch through the Fabric REST API: `mirror.table_stale` when files stay unapplied, and `startMirroring` when the item is `Paused` or a table makes no sync progress for `mirror_stale_alert_s` |
+| Stress fault series | The SQL analytics endpoint fell up to six minutes behind the mirrored tables, so queries saw stale data although Fabric had applied the changes | `refreshMetadata` on the SQL analytics endpoint after `lastSyncDateTime` moves, at most every `endpoint_refresh_s` |
 
-The DDL test also corrected the lab's chaos status query, which counted `cdc.ddl_history` rows by the source object ID instead of the change table's object ID.
+The stress series also fixed two lab scripts: the change-table cleanup now resumes after an interrupted pass, and guest phases retry transient Azure Resource Manager errors. The DDL test also corrected the lab's chaos status query, which counted `cdc.ddl_history` rows by the source object ID instead of the change table's object ID.
 
 ## Where the latency goes
 
@@ -121,9 +147,9 @@ The DDL test also corrected the lab's chaos status query, which counted `cdc.ddl
 | CDC capture (polling interval 1 s) | 1–2 s |
 | Publisher: pause between batches, read, Parquet, upload, rename | 1–3 s per batch, also at 9,300 row changes per second |
 | Fabric: file in the landing zone to rows in the mirrored table | `LoadEvents` p50 32–42 s; at light load `Orders` merged into its 21-million-row Delta table several minutes apart, under stress Fabric merged both tables at most 61 s apart |
-| Mirrored table to SQL analytics endpoint | tens of seconds to minutes, after the endpoint's metadata sync |
+| Mirrored table to SQL analytics endpoint | p50 about 3 s with `refreshMetadata` after each sync; without it, from seconds to about 6 minutes, depending on the endpoint's own metadata sync |
 
-The publisher's share is small and constant. Fresher data at the endpoint depends on the Fabric capacity and on the size of the target table rather than on the publisher.
+The publisher's share is small and constant. Fresher data at the endpoint depends on the Fabric capacity, on the size of the target table and on the endpoint's metadata sync, which the publisher now requests.
 
 ## Not tested
 

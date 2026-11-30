@@ -11,6 +11,7 @@ These runs push the AG and FCI labs with a heavy, continuous write load on the s
 - On the Fabric side an AG failover costs more. After an FCI move, batches resumed within 8 minutes and kept landing between three moves 3 minutes apart. After an AG failover, Fabric landed nothing for up to 21 minutes, and with three failovers nothing landed until the load ended.
 - When the primary VM is lost, CDC capture on the FCI is back within about two minutes. On the AG, capture stops until the lost synchronous replica returns, the log cannot be truncated, and the catch-up afterwards slows both the source and Fabric: the last orders of that run reached Fabric 53 minutes after the load ended.
 - Each VNet data gateway member consumes 4 CU. Three members improved the median latency by about 30 seconds and drove the F2 capacity into rejection within 15 minutes.
+- The Rust CDC publisher of the FCI lab ran the same FCI scenarios through Open Mirroring; the [comparison](../fci/publisher-results.md#fault-scenarios-under-stress-compared-with-native-mirroring) shows `LoadEvents` p95 of 98–190 seconds and no `Orders` drain after the load.
 
 ## Environment
 

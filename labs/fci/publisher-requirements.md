@@ -67,6 +67,7 @@ Each performance figure is an initial target derived from the reference workload
 | P5 | Write Parquet through Arrow with valid physical/logical type pairs and Snappy or ZSTD compression. Target file sizes are tuned by measurement. | Must |
 | P6 | Upload several tables in parallel with retry, backoff and idempotent rename. | Must |
 | P7 | Read the Fabric mirroring status (REST API for mirrored databases) and surface per-table errors and processed counts. | Should |
+| P8 | After Fabric applies new changes, request the metadata refresh of the SQL analytics endpoint, rate-limited, so queries do not wait for the endpoint's own sync. | Should |
 
 ## 6. Data types and value fidelity
 
@@ -157,7 +158,7 @@ Status of the [Rust publisher](publisher-rs/README.md) after the FCI lab tests i
 | Inventory | | I1: every CDC-enabled table or a list of names, no exclude rules. I2–I3: `inventory` reports capture instance, start LSN, keys, columns, projected types and the reasons a table cannot be published; no row or size estimates | I4, I5 |
 | Initial load | L1, L2, L4, L5, L7 | L3: one key-ordered reader per table, tables in parallel, no parallel chunks within a table | L6 |
 | Change streaming | C1 (reads `cdc.<instance>_CT` directly, in the same order), C2, C3, C6 | C4: one ordered stream per table with every table in parallel, no global concurrency or memory limit. C5: row limit and pause between batches, no byte limit or table classes. C8: each batch logs the commit time of its newest and oldest change | C7 |
-| Publication | P1–P6 | P7: the mirror watch reads the item and table status and `lastSyncDateTime`, flags tables whose files are not applied and restarts replication; it does not report processed counts or table error details | |
+| Publication | P1–P6, P8 | P7: the mirror watch reads the item and table status and `lastSyncDateTime`, flags tables whose files are not applied and restarts replication; it does not report processed counts or table error details | |
 | Data types | T3 | T1: mapping documented and unit-tested, `time` is published as a string. T2: `datetimeoffset` is normalised to UTC without an offset column | T4, T5 |
 | Schema evolution | D1 | D3: the table stops on any DDL; `resume` continues with the old column set and `reload` reseeds it | D2, D4 |
 | State and availability | R1, R2, R4 | | R3: the state directory is local |
@@ -169,8 +170,8 @@ Measured against the [performance targets](#11-performance-targets) at the scale
 | Metric | Lab result | Against the target |
 |---|---|---|
 | Publisher latency | 1–2.5 s per batch at light load; p95 2.3 s, max 3.0 s at 9,300 row changes per second | Met |
-| End-to-end latency | `LoadEvents` p95 111 s at light load and 117 s at 200 transactions per second | Not met at F2; the Fabric apply share dominates |
-| Recovery after FCI failover | Publishing resumed about 1 s after the instance was online; no loss, no duplicate, no reseed | Met |
+| End-to-end latency | `LoadEvents` p95 111 s at light load, 71–117 s at 200 transactions per second, 98–190 s with FCI failovers under that load | Not met at F2; the Fabric apply share dominates |
+| Recovery after FCI failover | Publishing resumed about 1 s after the instance was online, also under stress (lock back 12–27 s after a move, 56 s after a VM loss); no loss, no duplicate, no reseed | Met |
 | Publisher restart | Lock and SQL connection within 150 ms of process start | Met |
 | Load on SQL Server | SQL Server CPU 18% average under stress against 39–40% with native mirroring | Publisher share not isolated; lower than native mirroring |
 | Sustained throughput, initial load, scale, endurance | 9,300 row changes per second for 15 minutes; 21 million rows in 30 s; two tables; no soak | Not measured at the target scale |
