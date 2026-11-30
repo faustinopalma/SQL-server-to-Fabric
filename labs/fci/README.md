@@ -21,6 +21,8 @@ For the native path, the Fabric VNet data gateway runs in a delegated subnet of 
 
 Run the orchestration in PowerShell 7 on Windows. Set `AZURE_CONFIG_DIR` to the authorized Azure CLI profile and sign in to the intended subscription. Deployment identifiers, credentials and results are written to the Git-ignored `private/fci-<prefix>/` folder.
 
+[Manual setup: FCI](../../docs/manual-setup/fci.md) gives the same build as individual Azure CLI commands, with a diagram for each step.
+
 Guest configuration runs through Azure managed Run Command (`Invoke-FciGuest.ps1`). Phases that need domain rights or an elevated token take `-DomainUser`; the wrapper then runs the phase as a scheduled task under the lab domain administrator, because Run Command's `runAsUser` receives a UAC-filtered token.
 
 1. **Infrastructure.** Run `.\labs\fci\New-FciInfrastructure.ps1 -Prefix <prefix>`. It provisions a VNet, a domain controller VM, two SQL node VMs in an availability set, a managed shared disk attached to both nodes, and an internal load balancer. The default adds a NAT Gateway for egress; `-UseDefaultOutbound` skips it where policy blocks public IPs, as in the lab subscription. Nodes behind the internal load balancer then have no internet access.

@@ -56,6 +56,8 @@ Fabric Open Mirroring accepts change files from any publisher, so it is supporte
 | Stress | FCI and AG on the smallest instances | Heavy write load, repeated failovers, node loss and gateway scaling on both topologies | [Stress tests](labs/stress/README.md), [stress results](labs/stress/stress-results.md) |
 | Nested | SQL Server 2022 and 2025 FCIs on Hyper-V guests in one Azure VM, with iSCSI SAN, domain, on-premises data gateway cluster and Azure Arc | On-premises-like servers: failovers without a load balancer, storage and SAN loss, gateway member loss, SQL Server 2025 identity on an FCI | [Nested lab](labs/nested/README.md), [nested results](labs/nested/results.md), [design](labs/fci/nested-lab-design.md) |
 
+The [manual setup guides](docs/manual-setup/README.md) rebuild the infrastructure and databases of each lab step by step with Azure CLI, with a diagram that grows at every step: [standalone](docs/manual-setup/standalone.md), [FCI](docs/manual-setup/fci.md), [AG](docs/manual-setup/ag.md), [stress](docs/manual-setup/stress.md) and [nested](docs/manual-setup/nested.md).
+
 The [topology comparison](docs/mirroring-topologies.md) summarizes the standalone, FCI, AG and nested topologies side by side, and [AG and FCI compared](docs/ag-vs-fci.md) explains how the two high-availability designs differ for CDC and mirroring.
 
 ## Lab architectures
@@ -130,6 +132,8 @@ $workspace = '<unique-workspace-display-name>'
 .\scripts\New-FabricMirror.ps1 -DisplayName 'MirroredOrders'
 .\scripts\Invoke-LabTest.ps1 -Cycles 3 -Fabric
 ```
+
+[Manual setup: standalone](docs/manual-setup/standalone.md) gives the same deployment as individual Azure CLI commands.
 
 The gateway subnet must be free and within the lab VNet. SQL is reachable only from that subnet on TCP 1433, enforced by the VM NSG and a Windows firewall rule. Azure VM Run Command and the VM-based analytics probe require outbound HTTPS and TCP 1433 to the appropriate Fabric endpoint, respectively. If the deployment uses a private subnet without outbound connectivity, provide approved explicit egress such as Azure NAT Gateway; inbound rules stay unchanged.
 

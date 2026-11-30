@@ -24,6 +24,8 @@ The AG lab shares the resource group, VNet, domain controller, Fabric workspace 
 
 Prerequisites: the FCI lab domain controller, VNet and VNet data gateway exist (`labs\fci\New-FciInfrastructure.ps1` and `labs\fci\New-FciNativeMirror.ps1`), the domain controller is running, and `AZURE_CONFIG_DIR` points to the authorized Azure CLI profile. Configuration, credentials and results are written to the Git-ignored `private/ag-<prefix>/` folder.
 
+[Manual setup: AG](../../docs/manual-setup/ag.md) gives the same build as individual Azure CLI commands, with a diagram for each step.
+
 Guest configuration runs through Azure managed Run Command with `.\labs\ag\Invoke-AgGuest.ps1 -Prefix <prefix> -HostRole <DC|Node1|Node2> -Phase <phase>`. Phases marked `-DomainUser` run as a scheduled task under the lab domain administrator, which is sysadmin on both instances.
 
 | Step | Command | Purpose |

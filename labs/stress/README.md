@@ -52,6 +52,8 @@ CDC capture lag is the latest `LoadEvents` commit time minus the latest `tran_en
 
 Prerequisites: both labs are configured, the mirrors are running, and `AZURE_CONFIG_DIR` points to the authorized Azure CLI profile.
 
+[Manual setup: stress](../../docs/manual-setup/stress.md) builds the small-size FCI and AG as individual Azure CLI commands, with a diagram for each step.
+
 ```powershell
 # One-time setup per topology: full recovery, log backup job, stress procedures.
 .\labs\ag\Invoke-AgGuest.ps1 -Prefix <prefix> -Phase StressSetup -HostRole DC -DomainUser

@@ -27,6 +27,8 @@ Each FCI has a fixed port, a certificate for its network name issued by the doma
 
 Everything runs from a workstation with Azure CLI signed in. No guest needs a route from the workstation.
 
+[Manual setup: nested](../../docs/manual-setup/nested.md) gives every phase below as Azure CLI and PowerShell commands, with a diagram for each step.
+
 1. [New-NestedHost.ps1](New-NestedHost.ps1) creates the resource group, the VNet and the host VM.
 2. [Invoke-NestedHost.ps1](Invoke-NestedHost.ps1) sends one phase of [NestedHost.ps1](NestedHost.ps1) to the host as a managed Run Command running as SYSTEM. The host drives the guests through PowerShell Direct; work that needs a full domain token (cluster and SQL Setup, gateway registration) runs in a guest scheduled task. Secrets travel as protected parameters and are stored only under `private\`.
 3. [New-NestedMirror.ps1](New-NestedMirror.ps1) creates the gateway connection (credentials encrypted with each member's public key) and the mirrored database.
