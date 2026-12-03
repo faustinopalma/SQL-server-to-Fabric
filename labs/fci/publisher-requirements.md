@@ -161,7 +161,7 @@ Status of the [Rust publisher](publisher-rs/README.md) after the FCI lab tests i
 | Publication | P1–P6, P8 | P7: the mirror watch reads the item and table status and `lastSyncDateTime`, flags tables whose files are not applied and restarts replication; it does not report processed counts or table error details | |
 | Data types | T3 | T1: mapping documented and unit-tested, `time` is published as a string. T2: `datetimeoffset` is normalised to UTC without an offset column | T4, T5 |
 | Schema evolution | D1 | D3: the table stops on any DDL; `resume` continues with the old column set and `reload` reseeds it | D2, D4 |
-| State and availability | R1, R2, R4 | | R3: the state directory is local |
+| State and availability | R1, R2, R4 | | R3: the state directory is local; the [development plan](publisher-development-plan.md#step-1-shared-state-for-a-standby-publisher) describes the shared state |
 | Retention and validation | V1 | V3: parity is checked by a lab script (row counts and sums on SQL Server and the SQL analytics endpoint) | V2, V4 |
 | Operations | O5 (managed identity), O7 | O1: single binary with TOML configuration, run as a scheduled task with a restart wrapper. O2: `check`, `inventory`, `run`, `status`, `resume`, `reload`; no `plan`, `validate` or `drain`. O3: structured JSON logs, no metrics endpoint. O4: `status.json` rewritten every 5 s | O6 |
 

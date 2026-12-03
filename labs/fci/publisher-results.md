@@ -153,4 +153,4 @@ The publisher's share is small and constant. Fresher data at the endpoint depend
 
 ## Not tested
 
-Active/passive publishers on two hosts with shared state, tables without a primary key, LOB columns beyond `max text repl size`, case-insensitive text keys, and a capture-instance switch after an added column. The [implementation status](publisher-requirements.md#implementation-status) lists the requirements still open.
+Active/passive publishers on two hosts with shared state, tables without a primary key, LOB columns beyond `max text repl size`, case-insensitive text keys, and a capture-instance switch after an added column. The [implementation status](publisher-requirements.md#implementation-status) lists the requirements still open, and the [development plan](publisher-development-plan.md) orders the work.

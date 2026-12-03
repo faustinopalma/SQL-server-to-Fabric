@@ -131,7 +131,7 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 | CDC retention gap | `table.stopped` with "run reload" | Stop the task, run `reload`, start the task. Extend CDC retention if the outage was planned |
 | Conflicting file in the landing zone | `table.stopped` | Investigate other writers; reload the table |
 
-**Limitations.** The state directory is local. A standby publisher on another host needs the same directory on shared storage; with an empty directory it stops the table with "landing folder exists but there is no local state". Adding a column needs a reload of the table to publish the new column. LOB columns are not handled beyond `max text repl size`, and key normalisation for case-insensitive collations is not implemented. The lab runs the publisher as a scheduled task; a production deployment would register it as a Windows service.
+**Limitations.** The state directory is local. A standby publisher on another host needs the same directory on shared storage; with an empty directory it stops the table with "landing folder exists but there is no local state". Adding a column needs a reload of the table to publish the new column. LOB columns are not handled beyond `max text repl size`, and key normalisation for case-insensitive collations is not implemented. The lab runs the publisher as a scheduled task; a production deployment would register it as a Windows service. The [development plan](../publisher-development-plan.md) describes how to close these gaps, starting with shared state for a standby publisher.
 
 ## Fault injection
 
