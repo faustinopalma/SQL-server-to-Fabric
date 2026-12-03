@@ -4,6 +4,12 @@ param(
     [string]$Prefix = 'fmnst',
     [string]$DisplayName,
     [string[]]$Tables = @('dbo.Orders', 'dbo.LoadEvents'),
+    [string]$Database = 'FciMirrorLab',
+    # Suffix for the private connection and mirror files, so test mirrors don't overwrite the main ones.
+    [string]$Tag = '',
+    [string]$LoginFile = 'mirror-login.clixml',
+    [ValidateSet('Basic', 'Windows')][string]$CredentialType = 'Basic',
+    [ValidateSet('Encrypted', 'NotEncrypted')][string]$Encryption = 'Encrypted',
     [switch]$ConnectionOnly
 )
 
@@ -16,69 +22,40 @@ $gateway = Get-Content -Raw (Join-Path $private 'gateway.json') | ConvertFrom-Js
 $workspace = Get-Content -Raw (Join-Path $root 'private\fci-fmfci\workspace.json') | ConvertFrom-Json
 $port = @{ '22' = 14331; '25' = 14332 }[$Instance]
 $server = "SQL$Instance.onprem.test,$port"
-$database = 'FciMirrorLab'
-if (!$DisplayName) { $DisplayName = "NestedFci$Instance" }
+if (!$DisplayName) { $DisplayName = "NestedFci$Instance$Tag" }
 
 $token = az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv
 if ($LASTEXITCODE -ne 0) { throw 'Could not get a Fabric token.' }
 $headers = @{ Authorization = "Bearer $token" }
 $base = 'https://api.fabric.microsoft.com/v1'
 
-function Join-Bytes([byte[][]]$Arrays) {
-    $out = [byte[]]::new(($Arrays | Measure-Object Length -Sum).Sum)
-    $o = 0
-    foreach ($a in $Arrays) { [Array]::Copy($a, 0, $out, $o, $a.Length); $o += $a.Length }
-    $out
-}
-function Protect-GatewayCredential([object]$PublicKey, [string]$Json) {
-    # Gateway credential envelope: RSA-OAEP-SHA256 wraps the AES-256 and HMAC-SHA256 keys; the payload is AES-CBC with an HMAC.
-    $aesKey = [byte[]]::new(32); $iv = [byte[]]::new(16); $signKey = [byte[]]::new(64)
-    foreach ($b in $aesKey, $iv, $signKey) { [Security.Cryptography.RandomNumberGenerator]::Fill($b) }
-    $aes = [Security.Cryptography.Aes]::Create()
-    $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'; $aes.Key = $aesKey; $aes.IV = $iv
-    $plain = [Text.Encoding]::UTF8.GetBytes($Json)
-    $cipher = $aes.CreateEncryptor().TransformFinalBlock($plain, 0, $plain.Length)
-    $alg = [byte[]](0, 0)
-    $hmac = [Security.Cryptography.HMACSHA256]::new($signKey)
-    $signature = $hmac.ComputeHash((Join-Bytes @($alg, $iv, $cipher)))
-    $rsa = [Security.Cryptography.RSA]::Create()
-    $rsa.ImportParameters([Security.Cryptography.RSAParameters]@{
-        Modulus = [Convert]::FromBase64String($PublicKey.modulus); Exponent = [Convert]::FromBase64String($PublicKey.exponent) })
-    $keys = $rsa.Encrypt((Join-Bytes @([byte[]](0, 1), $aesKey, $signKey)), [Security.Cryptography.RSAEncryptionPadding]::OaepSHA256)
-    [Convert]::ToBase64String($keys) + [Convert]::ToBase64String((Join-Bytes @($alg, $signature, $iv, $cipher)))
-}
+. (Join-Path $PSScriptRoot 'GatewayCredential.ps1')
 
-$connectionFile = Join-Path $private "connection$Instance.json"
+$connectionFile = Join-Path $private "connection$Instance$Tag.json"
 if (Test-Path $connectionFile) {
     $connection = Get-Content -Raw $connectionFile | ConvertFrom-Json
 } else {
-    $login = Import-Clixml (Join-Path $private 'mirror-login.clixml')
-    $json = @{ credentialData = @(
-        @{ name = 'username'; value = $login.UserName }
-        @{ name = 'password'; value = $login.GetNetworkCredential().Password }
-    ) } | ConvertTo-Json -Depth 3 -Compress
+    $login = Import-Clixml (Join-Path $private $LoginFile)
+    $user = if ($CredentialType -eq 'Windows' -and $login.UserName -notmatch '\\') { "ONPREM\$($login.UserName)" } else { $login.UserName }
     $members = (Invoke-RestMethod "$base/gateways/$($gateway.gatewayClusterId)/members" -Headers $headers).value
     $request = @{
         connectivityType = 'OnPremisesGateway'
         gatewayId = $gateway.gatewayClusterId
-        displayName = "$Prefix nested FCI SQL$Instance ($server)"
+        displayName = "$Prefix nested FCI SQL$Instance ($server) $Database$Tag"
         privacyLevel = 'Organizational'
         connectionDetails = @{
             type = 'SQL'
             creationMethod = 'SQL'
             parameters = @(
                 @{ dataType = 'Text'; name = 'server'; value = $server }
-                @{ dataType = 'Text'; name = 'database'; value = $database }
+                @{ dataType = 'Text'; name = 'database'; value = $Database }
             )
         }
         credentialDetails = @{
-            connectionEncryption = 'Encrypted'
+            connectionEncryption = $Encryption
             skipTestConnection = $false
             singleSignOnType = 'None'
-            credentials = @{
-                credentialType = 'Basic'
-                values = @($members | ForEach-Object { @{ gatewayId = $_.id; encryptedCredentials = (Protect-GatewayCredential $_.publicKey $json) } })
-            }
+            credentials = New-GatewayCredentials $members $user $login.GetNetworkCredential().Password $CredentialType
         }
     }
     $connection = Invoke-RestMethod "$base/connections" -Method Post -Headers $headers -ContentType 'application/json' `
@@ -89,14 +66,14 @@ if (Test-Path $connectionFile) {
 if ($ConnectionOnly) { return $connection | Select-Object id, displayName, connectivityType, gatewayId }
 
 $mirrors = "$base/workspaces/$($workspace.id)/mirroredDatabases"
-$mirrorFile = Join-Path $private "mirror$Instance.json"
+$mirrorFile = Join-Path $private "mirror$Instance$Tag.json"
 if (Test-Path $mirrorFile) {
     $mirror = Get-Content -Raw $mirrorFile | ConvertFrom-Json
 } else {
     $definition = @{
         properties = @{
             # Fabric validates the source version against the type: MSSQL covers 2016-2022 only.
-            source = @{ type = $(if ($Instance -eq '25') { 'SqlServer2025' } else { 'MSSQL' }); typeProperties = @{ connection = $connection.id; database = $database } }
+            source = @{ type = $(if ($Instance -eq '25') { 'SqlServer2025' } else { 'MSSQL' }); typeProperties = @{ connection = $connection.id; database = $Database } }
             target = @{ type = 'MountedRelationalDatabase'; typeProperties = @{ defaultSchema = 'dbo'; format = 'Delta' } }
             mountedTables = @($Tables | ForEach-Object {
                 $schema, $table = $_.Split('.', 2)

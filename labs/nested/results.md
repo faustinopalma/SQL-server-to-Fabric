@@ -4,6 +4,8 @@ Both FCIs stayed mirrored through every test: planned moves, power loss of the o
 
 With both gateway members stopped, SQL Server 2025 kept publishing to Fabric and SQL Server 2022 waited for the gateway to return.
 
+[Test 8](#test-8-connection-creation-through-the-on-premises-gateway) maps the errors returned when a connection through the on-premises data gateway fails at creation, and shows that an untrusted server certificate passes the connection test but stops replication.
+
 The lab and its build are described in [README.md](README.md); the reasons for each test are in the [design](../fci/nested-lab-design.md#tests).
 
 ## Setup
@@ -85,6 +87,52 @@ The first run gave the same picture through the SQL analytics endpoint: 2,079 SQ
 
 For SQL Server 2022 the gateway carries the data, so the availability of the gateway cluster bounds the availability of replication, and a full gateway outage looks healthy in the mirror status. Monitor `lastSyncDateTime` against the commit rate, or the gateway members themselves. SQL Server 2025 writes the changes to the OneLake landing zone itself, and a gateway outage didn't delay them; operations that go through the connection, such as starting the mirror or adding tables, weren't tried during the outage.
 
+## Test 8: connection creation through the on-premises gateway
+
+A mirrored database from SQL Server 2016–2022 needs a Fabric connection, and the portal tests it through the gateway before saving it. The test created connections to `SQL22\INST22` through the gateway cluster (gateway 3000.342.5) with the [connection test enabled](README.md#run-a-test), for each server name form, login and encryption setting, under different server states. Each failed creation returns HTTP 400 `CreateGatewayConnectionFailed` with one error per gateway member.
+
+| Case | Gateway error | Underlying error | Time |
+|---|---|---|---|
+| Network name and port (`SQL22.onprem.test,14331`), IP and port, SQL or Windows login, `Encrypted` or `NotEncrypted` | created | – | 2–13 s |
+| Instance name (`SQL22.onprem.test\INST22`), UDP 1434 closed | `DM_GWPipeline_Gateway_ServerUnreachable` | error 26, error locating server/instance | 17 s |
+| Instance name, UDP 1434 open | created | – | 2 s |
+| Node name and port (`SQLN1.onprem.test,14331`) | `DM_GWPipeline_Gateway_TimeoutException` | none | 18 s |
+| Node name and instance (`SQLN1.onprem.test\INST22`) | `DM_GWPipeline_Gateway_ServerUnreachable` | error 26, or error 40 with UDP 1434 open | 17 s |
+| Name not resolved by the gateway's DNS | `DM_GWPipeline_Gateway_ServerUnreachable` | TCP Provider, error 0 | 16 s |
+| Name without port, instance on a fixed port | `DM_GWPipeline_Gateway_ServerUnreachable` | Named Pipes Provider, error 40 | 17 s |
+| TCP port blocked from the gateway members | `DM_GWPipeline_Gateway_TimeoutException` | none | 17 s |
+| Gateway service stopped on every member | `DM_GWPipeline_Client_GatewayUnreachable` | – | 2 s |
+| Wrong password | `DM_GWPipeline_Gateway_InvalidConnectionCredentials` | 18456, server log state 8 | 1 s |
+| SQL login, server in Windows authentication mode | `DM_GWPipeline_Gateway_InvalidConnectionCredentials` | 18456, server log state 58 | 3 s |
+| Login without a user in the database, or wrong database name | `DM_GWPipeline_Gateway_DatabaseConnectError` | 4060, server log 18456 state 38 | 11 s |
+| Self-signed certificate on the server, `Encrypted` | created | – | 2–8 s |
+
+How to read the errors:
+
+- **Timeout without detail.** The gateway reached no listener: a blocked port, or a node name. An FCI listens only on the IP of its network name, so a connection to a node's name and the instance port never gets an answer.
+- **Error 26 or 40.** The server name form doesn't match the network: an instance name needs SQL Server Browser and UDP 1434 open from the gateway, and a name without a port goes to the default port 1433 or to Named Pipes.
+- **Invalid credentials.** A wrong password and a SQL login against a server in Windows authentication mode return the same gateway error and the same message. Only the server error log tells them apart (state 8 against state 58).
+
+**Certificate.** The connection test doesn't validate the server certificate. A logon trigger recorded every gateway connection: the test connects as `Framework Microsoft SqlClient Data Provider`, always encrypted, even with `NotEncrypted`, and it succeeded against a self-signed certificate that a validating client from the gateway rejected. Mirroring reads through different connections (`Data Integration-<id>` and `Mashup Engine (TridentReplicator)`), which follow the connection setting:
+
+| Connection setting | Mirroring with a certificate the gateway doesn't trust |
+|---|---|
+| `Encrypted` | The connection and the mirror are created. The mirror stays `Running` and the tables `Replicating`, with no rows replicated; the table status reports `HybridDeliveryException`, "The certificate chain was issued by an authority that is not trusted", retried about every 10 minutes |
+| `NotEncrypted` | Connections not encrypted; a mirror with Windows authentication replicated its snapshot and changes |
+
+`SqlTrustedServers` in the gateway configuration (`Microsoft.PowerBI.DataMovement.Pipeline.GatewayCore.dll.config` on each member), documented for semantic model and dataflow refresh, didn't change the mirroring error, with `SQL22*` or `*`. When the certificate became trusted again, the mirror resumed at its next retry.
+
+**Windows authentication.** A connection of type Windows (`ONPREM\fabric-win`, NTLM from the gateway members) was created and a mirror on it replicated, including while the server accepted only Windows authentication.
+
+**Force Strict Encryption.** With `ForceStrict` set, the SQL Server role of the FCI didn't come online: the cluster health check of the SQL Server resource (ODBC Driver 18, without strict encryption) failed at prelogin, and the role failed over until the setting was removed. Strict encryption couldn't be tested with the gateway on this FCI.
+
+What this means for a connection that fails at creation:
+
+- Ask for the gateway error code and the underlying error of each member; the tables above map them to a cause.
+- Use the FCI network name with the fixed port, or open UDP 1434 if the instance name is used. Node names don't work.
+- If the login is a SQL login, check that the server accepts SQL authentication.
+- A certificate problem doesn't stop the creation on the on-premises gateway. It stops the replication later, without changing the mirror status; check the table status after creating the mirror.
+
 ## Capacity pause
 
 During the first run of tests 2 and 7 an automation in the tenant paused the Fabric capacity and deallocated the Hyper-V host. After the restart the guests, the cluster and the gateway members came back without intervention. Both mirrors reported `Running` without replicating and later switched to `Paused`; **Start replication** on each mirrored database (`startMirroring` in the REST API) restarted them, and parity was exact without a reseed. The behavior belongs to the Fabric capacity and applies to any source: after resuming a capacity, check that `lastSyncDateTime` advances.
@@ -124,7 +172,7 @@ Consequences for an on-premises SQL Server 2025 FCI:
 ## Not run
 
 - **Test 4, rolling CU upgrade.** Both instances are RTM. The upgrade remains for the [pilot](../fci/on-premises-validation.md#pilot-on-the-customers-pre-production-fci), where the customer's patch process applies.
-- **Test 5, baseline GPO and forced encryption.** Covered only for the certificate path described above.
+- **Test 5, baseline GPO and forced encryption.** Covered for the certificate path and the self-signed certificate ([test 8](#test-8-connection-creation-through-the-on-premises-gateway)); Force Strict Encryption stopped the FCI from coming online.
 - **Test 6, DDL release and long transactions.** The [on-premises validation](../fci/on-premises-validation.md) runs them on a database shaped like the customer's.
 
 ## Evidence

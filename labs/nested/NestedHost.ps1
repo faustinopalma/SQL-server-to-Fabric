@@ -798,6 +798,223 @@ foreach ($s in @($Data.servers)) {
             Write-Step "$step -> $(Get-Owners)"
         }
     }
+    Scenario {
+        # Server-side changes for the gateway connection tests (Test-GatewayConnection.ps1) on SQL22\INST22. Steps (comma-separated):
+        # principals | windb | blockport | unblockport | openbrowser | closebrowser | gwoff | gwon | trustsql:<pattern>
+        # selfsigned | winonly | strict | restore (the last four restart the FCI role) | tlsprobe | audit:on|show|off | insert:<n> | errorlog:<minutes>
+        $i = $instances | Where-Object Key -eq '22'
+        $group = "SQL Server ($($i.Instance))"
+        $instKey = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\MSSQL$($i.Major).$($i.Instance)\MSSQLServer"
+        $gwIps = ($guests | Where-Object Name -like 'GW*').Ip
+        $server = "$($i.Network).$domain,$($i.Port)"
+        function Invoke-Sql22([string]$Text, [hashtable]$Parameters = @{}, [string]$Database = 'master') {
+            Assert-Task SQLN1 (Invoke-GuestTask SQLN1 @'
+param($Data)
+# Trusts any certificate so that the helper also works while the selfsigned scenario is active.
+$c = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($Data.server);Database=$($Data.database);Integrated Security=True;Encrypt=True;TrustServerCertificate=True")
+try {
+    $c.Open(); $cmd = $c.CreateCommand(); $cmd.CommandTimeout = 300; $cmd.CommandText = $Data.text
+    foreach ($p in $Data.parameters.PSObject.Properties) { [void]$cmd.Parameters.AddWithValue($p.Name, [string]$p.Value) }
+    $r = $cmd.ExecuteReader()
+    do { while ($r.Read()) { (0..($r.FieldCount - 1) | ForEach-Object { $r[$_] }) -join ' | ' } } while ($r.NextResult())
+} finally { $c.Dispose() }
+'@ @{ server = $server; database = $Database; text = $Text; parameters = $Parameters } 15)
+        }
+        function Set-Instance([hashtable]$Values) {
+            # The FCI registry is checkpointed by the cluster: write on both nodes, then restart the role.
+            foreach ($n in 'SQLN1', 'SQLN2') {
+                Invoke-Guest $n {
+                    param($Key, $Values, $Fqdn)
+                    foreach ($k in $Values.Keys) {
+                        $v = $Values[$k]
+                        if ($v -eq 'domain-cert') {
+                            $v = (Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq "CN=$Fqdn" | Sort-Object NotAfter -Descending | Select-Object -First 1).Thumbprint.ToLowerInvariant()
+                        }
+                        $path, $name = if ($k -eq 'LoginMode') { $Key, $k } else { "$Key\SuperSocketNetLib", $k }
+                        $type = if ($v -is [int]) { 'DWord' } else { 'String' }
+                        $null = New-ItemProperty $path -Name $name -Value $v -PropertyType $type -Force
+                    }
+                } -Arguments @($instKey, $Values, "$($i.Network).$domain")
+            }
+            Invoke-Guest SQLN1 {
+                param($Group)
+                $g = Get-ClusterGroup -Name $Group
+                $null = Stop-ClusterGroup -InputObject $g -Wait 120
+                $null = Start-ClusterGroup -InputObject $g -Wait 180
+                "$Group " + (Get-ClusterGroup -Name $Group).State + ' on ' + (Get-ClusterGroup -Name $Group).OwnerNode
+            } -Arguments @($group)
+        }
+        function Set-CertParked([bool]$Park) {
+            # With an empty Certificate value SQL Server still auto-selects a valid store certificate whose subject is the FQDN,
+            # so the selfsigned scenario moves it to a side store (private-key link included) and restore moves it back.
+            foreach ($n in 'SQLN1', 'SQLN2') {
+                Invoke-Guest $n {
+                    param($Park, $Fqdn)
+                    $from, $to = if ($Park) { 'My', 'LabParked' } else { 'LabParked', 'My' }
+                    $src = [System.Security.Cryptography.X509Certificates.X509Store]::new($from, 'LocalMachine'); $src.Open('ReadWrite')
+                    $dst = [System.Security.Cryptography.X509Certificates.X509Store]::new($to, 'LocalMachine'); $dst.Open('ReadWrite')
+                    $moved = foreach ($c in @($src.Certificates | Where-Object Subject -eq "CN=$Fqdn")) { $dst.Add($c); $src.Remove($c); $c.Thumbprint }
+                    $src.Close(); $dst.Close()
+                    "$env:COMPUTERNAME $from -> $to : $($moved -join ',')"
+                } -Arguments @($Park, "$($i.Network).$domain")
+            }
+        }
+        function Set-Block([int]$Port, [string]$Protocol, [bool]$On) {
+            foreach ($n in 'SQLN1', 'SQLN2') {
+                Invoke-Guest $n {
+                    param($Port, $Protocol, $On, $From)
+                    $name = "LabBlock-$Protocol-$Port"
+                    Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
+                    if ($On) { $null = New-NetFirewallRule -Name $name -DisplayName $name -Direction Inbound -Protocol $Protocol -LocalPort $Port -RemoteAddress $From -Action Block }
+                    "$env:COMPUTERNAME $name " + $(if ($On) { 'on' } else { 'off' })
+                } -Arguments @($Port, $Protocol, $On, $gwIps)
+            }
+        }
+        foreach ($step in @($Cfg.steps -split ',')) {
+            $a = $step.Trim().Split(':')
+            Write-Step $step
+            switch ($a[0]) {
+                'principals' {
+                    # A domain account for Windows authentication and a SQL login without a user in the mirrored database.
+                    Invoke-Guest DC01 {
+                        param($Pw)
+                        $s = ConvertTo-SecureString $Pw -AsPlainText -Force
+                        if (Get-ADUser -Filter "SamAccountName -eq 'fabric-win'") { Set-ADAccountPassword fabric-win -NewPassword $s -Reset }
+                        else { New-ADUser -Name fabric-win -SamAccountName fabric-win -AccountPassword $s -Enabled $true -PasswordNeverExpires $true }
+                        'ONPREM\fabric-win ready'
+                    } -Arguments @($Sec.win)
+                    Invoke-Sql22 @"
+IF SUSER_ID(N'$netbios\fabric-win') IS NULL CREATE LOGIN [$netbios\fabric-win] FROM WINDOWS;
+DECLARE @Sql nvarchar(max) = CASE WHEN SUSER_ID(N'fabric_nouser') IS NULL
+    THEN N'CREATE LOGIN fabric_nouser WITH PASSWORD = ' + QUOTENAME(@Password, '''')
+    ELSE N'ALTER LOGIN fabric_nouser WITH PASSWORD = ' + QUOTENAME(@Password, '''') END;
+EXEC (@Sql);
+EXEC (N'USE FciMirrorLab;
+IF USER_ID(N''$netbios\fabric-win'') IS NULL CREATE USER [$netbios\fabric-win] FOR LOGIN [$netbios\fabric-win];
+GRANT CONNECT, SELECT TO [$netbios\fabric-win];
+IF IS_ROLEMEMBER(N''OrdersCdcReaders'', N''$netbios\fabric-win'') <> 1 ALTER ROLE OrdersCdcReaders ADD MEMBER [$netbios\fabric-win];');
+SELECT name, type_desc FROM sys.server_principals WHERE name IN (N'$netbios\fabric-win', N'fabric_nouser');
+"@ @{ '@Password' = $Sec.mirror }
+                }
+                'windb' {
+                    # A separate CDC database for a mirror that uses the Windows connection.
+                    Invoke-Sql22 @"
+IF DB_ID(N'FciWinAuth') IS NULL CREATE DATABASE FciWinAuth;
+EXEC (N'USE FciWinAuth;
+IF OBJECT_ID(N''dbo.Items'') IS NULL CREATE TABLE dbo.Items (ItemId int IDENTITY PRIMARY KEY, Note nvarchar(100) NOT NULL, CreatedUtc datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME());
+IF (SELECT is_cdc_enabled FROM sys.databases WHERE name = N''FciWinAuth'') = 0 EXEC sys.sp_cdc_enable_db;
+IF NOT EXISTS (SELECT 1 FROM cdc.change_tables) EXEC sys.sp_cdc_enable_table @source_schema = N''dbo'', @source_name = N''Items'', @role_name = NULL, @supports_net_changes = 1;
+IF USER_ID(N''$netbios\fabric-win'') IS NULL CREATE USER [$netbios\fabric-win] FOR LOGIN [$netbios\fabric-win];
+GRANT CONNECT, SELECT TO [$netbios\fabric-win];
+INSERT dbo.Items (Note) SELECT TOP (100) CONCAT(N''seed '', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))) FROM sys.all_objects;');
+SELECT COUNT(*) FROM FciWinAuth.dbo.Items;
+"@
+                }
+                'blockport' { Set-Block $i.Port TCP $true }
+                'unblockport' { Set-Block $i.Port TCP $false }
+                'openbrowser' {
+                    # The Configure phase opens only the fixed TCP port; a named-instance lookup also needs UDP 1434.
+                    foreach ($n in 'SQLN1', 'SQLN2') { Invoke-Guest $n { Remove-NetFirewallRule -Name LabAllow-UDP-1434 -ErrorAction SilentlyContinue; $null = New-NetFirewallRule -Name LabAllow-UDP-1434 -DisplayName 'SQL Server Browser UDP 1434' -Direction Inbound -Protocol UDP -LocalPort 1434 -Action Allow; "$env:COMPUTERNAME UDP 1434 open" } }
+                }
+                'closebrowser' { foreach ($n in 'SQLN1', 'SQLN2') { Invoke-Guest $n { Remove-NetFirewallRule -Name LabAllow-UDP-1434 -ErrorAction SilentlyContinue; "$env:COMPUTERNAME UDP 1434 closed" } } }
+                'gwoff' { foreach ($v in 'GW01', 'GW02') { Invoke-Guest $v { Stop-Service PBIEgwService -Force; "$env:COMPUTERNAME " + (Get-Service PBIEgwService).Status } } }
+                'gwon' { foreach ($v in 'GW01', 'GW02') { Invoke-Guest $v { Start-Service PBIEgwService; "$env:COMPUTERNAME " + (Get-Service PBIEgwService).Status } } }
+                'trustsql' {
+                    # trustsql:<pattern> sets SqlTrustedServers on both gateways (trustsql: clears it), then restarts the gateway service.
+                    foreach ($v in 'GW01', 'GW02') {
+                        Invoke-Guest $v {
+                            param($Pattern)
+                            $f = 'C:\Program Files\On-premises data gateway\Microsoft.PowerBI.DataMovement.Pipeline.GatewayCore.dll.config'
+                            [xml]$x = Get-Content -Raw $f
+                            $s = $x.SelectSingleNode("//setting[@name='SqlTrustedServers']")
+                            $s.SelectSingleNode('value').InnerText = $Pattern
+                            $x.Save($f)
+                            Restart-Service PBIEgwService -Force
+                            "$env:COMPUTERNAME SqlTrustedServers='$Pattern' " + (Get-Service PBIEgwService).Status
+                        } -Arguments @([string]$a[1])
+                    }
+                }
+                'selfsigned' { Set-CertParked $true; Set-Instance @{ Certificate = '' } }
+                'winonly' { Set-Instance @{ LoginMode = 1 } }
+                # Configuration Manager stores Force Strict Encryption as SuperSocketNetLib\ForceStrict.
+                'strict' { Set-Instance @{ ForceStrict = 1 } }
+                'restore' { Set-CertParked $false; Set-Instance @{ Certificate = 'domain-cert'; LoginMode = 2; ForceStrict = 0; ForceEncryption = 0 } }
+                'tlsprobe' {
+                    # From GW01: does a client that validates the certificate connect, compared with one that trusts it?
+                    Assert-Task GW01 (Invoke-GuestTask GW01 @'
+param($Data)
+foreach ($trust in 'False', 'True') {
+    $c = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($Data.server);Database=master;Integrated Security=True;Encrypt=True;TrustServerCertificate=$trust;Connect Timeout=15")
+    try {
+        $c.Open(); $cmd = $c.CreateCommand(); $cmd.CommandText = 'SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID'
+        "TrustServerCertificate=$trust -> connected, encrypt_option=" + $cmd.ExecuteScalar()
+    } catch { "TrustServerCertificate=$trust -> " + $_.Exception.InnerException.Message + ' ' + $_.Exception.Message.Split("`n")[0] }
+    finally { $c.Dispose() }
+}
+'@ @{ server = $server } 5)
+                }
+                'audit' {
+                    # audit:on|show|off - a logon trigger that records how gateway connections are encrypted.
+                    $ips = ($gwIps | ForEach-Object { "N''$_''" }) -join ', '
+                    switch ($a[1]) {
+                        'on' {
+                            Invoke-Sql22 @"
+IF OBJECT_ID(N'master.dbo.LabLogonAudit') IS NULL
+    CREATE TABLE master.dbo.LabLogonAudit (LoggedUtc datetime2(3) NOT NULL DEFAULT SYSUTCDATETIME(), LoginName sysname NULL, ClientAddress varchar(48) NULL, EncryptOption varchar(10) NULL, AuthScheme varchar(40) NULL, AppName nvarchar(128) NULL);
+GRANT INSERT ON master.dbo.LabLogonAudit TO public;
+IF EXISTS (SELECT 1 FROM sys.server_triggers WHERE name = N'LabLogonAudit') DROP TRIGGER LabLogonAudit ON ALL SERVER;
+EXEC (N'CREATE TRIGGER LabLogonAudit ON ALL SERVER WITH EXECUTE AS SELF FOR LOGON AS
+BEGIN
+    BEGIN TRY
+        INSERT master.dbo.LabLogonAudit (LoginName, ClientAddress, EncryptOption, AuthScheme, AppName)
+        SELECT ORIGINAL_LOGIN(), c.client_net_address, c.encrypt_option, c.auth_scheme, APP_NAME()
+        FROM sys.dm_exec_connections AS c
+        WHERE c.session_id = @@SPID AND c.client_net_address IN ($ips);
+    END TRY
+    BEGIN CATCH
+    END CATCH
+END');
+SELECT name, is_disabled FROM sys.server_triggers WHERE name = N'LabLogonAudit';
+"@
+                        }
+                        'show' {
+                            Invoke-Sql22 "SELECT CONVERT(varchar(23), LoggedUtc, 126), LoginName, ClientAddress, EncryptOption, AuthScheme, AppName FROM master.dbo.LabLogonAudit ORDER BY LoggedUtc; TRUNCATE TABLE master.dbo.LabLogonAudit;"
+                        }
+                        'off' {
+                            Invoke-Sql22 "IF EXISTS (SELECT 1 FROM sys.server_triggers WHERE name = N'LabLogonAudit') DROP TRIGGER LabLogonAudit ON ALL SERVER; DROP TABLE IF EXISTS master.dbo.LabLogonAudit; SELECT COUNT(*) FROM sys.server_triggers WHERE name = N'LabLogonAudit';"
+                        }
+                    }
+                }
+                'insert' {
+                    # insert:<n> - n order inserts through the workload procedure and n rows in FciWinAuth, over the trusted admin connection.
+                    Invoke-Sql22 @"
+DECLARE @n int = CAST(@Count AS int), @i int = 0, @Base int = (SELECT ISNULL(MAX(OrderId), 0) FROM FciMirrorLab.dbo.Orders), @Id int, @Op uniqueidentifier, @Amt decimal(12,2);
+WHILE @i < @n BEGIN
+    SET @i += 1; SET @Id = @Base + @i; SET @Op = NEWID(); SET @Amt = 10 + @i;
+    EXEC FciMirrorLab.dbo.ApplyOrderChange @OperationId = @Op, @OrderId = @Id, @Operation = 'I', @Amount = @Amt;
+END;
+INSERT FciWinAuth.dbo.Items (Note) SELECT TOP (@n) CONCAT(N'insert ', SYSUTCDATETIME()) FROM sys.all_objects;
+SELECT (SELECT COUNT(*) FROM FciMirrorLab.dbo.Orders), (SELECT COUNT(*) FROM FciMirrorLab.dbo.LoadEvents), (SELECT COUNT(*) FROM FciWinAuth.dbo.Items);
+"@ @{ '@Count' = $a[1] } -Database FciMirrorLab | Select-Object -Last 1
+                }
+                'errorlog' {
+                    Invoke-Sql22 @"
+DECLARE @Since datetime = DATEADD(minute, -CAST(@Minutes AS int), GETDATE());
+DECLARE @Log TABLE (LogDate datetime, ProcessInfo nvarchar(64), Text nvarchar(max));
+DECLARE @n int = 0;
+WHILE @n < 6 BEGIN
+    BEGIN TRY INSERT @Log EXEC sys.xp_readerrorlog @n, 1; END TRY BEGIN CATCH END CATCH;
+    SET @n += 1;
+END;
+SELECT CONVERT(varchar(19), LogDate, 126), Text FROM @Log
+WHERE LogDate >= @Since AND (Text LIKE N'Login failed%' OR Text LIKE N'%18456%' OR Text LIKE N'%encrypt%' OR Text LIKE N'%certificate%' OR Text LIKE N'%TLS%' OR Text LIKE N'%SSL%' OR Text LIKE N'%authentication mode%')
+ORDER BY LogDate;
+"@ @{ '@Minutes' = $a[1] }
+                }
+                default { throw "Unknown scenario step $step" }
+            }
+        }
+    }
     Status {
         Get-VM | Select-Object Name, State, Uptime | Format-Table -AutoSize
         Get-Volume -DriveLetter F -ErrorAction SilentlyContinue | Select-Object @{n='FreeGb';e={[int]($_.SizeRemaining/1GB)}} | Format-Table -AutoSize

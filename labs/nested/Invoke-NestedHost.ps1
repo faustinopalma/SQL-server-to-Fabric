@@ -27,12 +27,14 @@ $sql22 = Get-LabCredential 'svc-sql22.clixml' 'svc-sql22' 'Sv2-'
 $sql25 = Get-LabCredential 'svc-sql25.clixml' 'svc-sql25' 'Sv5-'
 $sa = Get-LabCredential 'sa.clixml' 'sa' 'Sa8-'
 $mirrorLogin = Get-LabCredential 'mirror-login.clixml' 'fabric_reader' 'Mr6-'
+$winLogin = Get-LabCredential 'win-login.clixml' 'fabric-win' 'Wn4-'
 $secrets = @{
     admin = $guestAdmin.GetNetworkCredential().Password
     sql22 = $sql22.GetNetworkCredential().Password
     sql25 = $sql25.GetNetworkCredential().Password
     sa = $sa.GetNetworkCredential().Password
     mirror = $mirrorLogin.GetNetworkCredential().Password
+    win = $winLogin.GetNetworkCredential().Password
 }
 foreach ($k in $Secret.Keys) { $secrets[$k] = $Secret[$k] }
 foreach ($k in $Data.Keys) { $config | Add-Member -NotePropertyName $k -NotePropertyValue $Data[$k] -Force }

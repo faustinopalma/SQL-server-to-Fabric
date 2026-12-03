@@ -62,7 +62,22 @@ foreach ($p in 'Network','Media','BaseImage','Guests','Domain','Join','San','Clu
 | `Gateway` | Gateway install and cluster registration with a service principal |
 | `Workload`, `Parity` | Synthetic transactions from DC01 through the network names ([NestedWorkload.ps1](NestedWorkload.ps1)); source aggregates for the parity check |
 | `Fault` | Fault steps from the host: `move`, `crash` (power off the owner), `nicoff`, `storageoff`, `sanreset`, `gwstop` |
+| `Scenario` | Server-side states for the [connection tests](results.md#test-8-connection-creation-through-the-on-premises-gateway) on `SQL22\INST22`, listed in the next table |
 | `Exec`, `Status` | Diagnosis |
+
+| Scenario step | Effect |
+|---|---|
+| `principals`, `windb` | Domain account `ONPREM\fabric-win` with a login and CDC read access, SQL login `fabric_nouser` without a database user, CDC database `FciWinAuth` for a mirror with Windows authentication |
+| `openbrowser`, `closebrowser` | Opens or closes UDP 1434 (SQL Server Browser) on both nodes |
+| `blockport`, `unblockport` | Blocks or allows the instance's TCP port from the gateway members |
+| `gwoff`, `gwon` | Stops or starts the gateway service on both members |
+| `selfsigned` | Moves the domain certificate to the `LabParked` store and clears the configured certificate, so SQL Server generates a self-signed one |
+| `winonly`, `strict` | Windows authentication only; Force Strict Encryption |
+| `restore` | Domain certificate back in place, mixed authentication, encryption not forced |
+| `trustsql:<pattern>` | Sets `SqlTrustedServers` in the gateway configuration on both members (`trustsql:` clears it) and restarts the gateway service |
+| `tlsprobe` | From GW01, connects with and without certificate validation |
+| `audit:on\|show\|off` | Logon trigger recording, for every gateway connection, the login, the authentication scheme, the application name and whether the connection is encrypted |
+| `insert:<n>`, `errorlog:<minutes>` | Inserts through an admin connection that trusts the certificate; login failures and certificate messages from the error log |
 
 The SQL Server 2025 managed identity needs steps that no phase automates yet, because the documented Azure path fails on an FCI; see [results](results.md#sql-server-2025-identity-on-an-fci).
 
@@ -76,6 +91,14 @@ The SQL Server 2025 managed identity needs steps that no phase automates yet, be
 ```
 
 Each workload operation is one transaction that changes `dbo.Orders` and appends to `dbo.LoadEvents` the committing node and the commit time. The watcher polls the mirrored `LoadEvents` through the SQL analytics endpoint, so each event yields one commit-to-visibility latency, and at the end it compares row counts and sums with the source.
+
+Connection tests set a server-side state, then create and delete Fabric connections through the gateway cluster with the connection test the portal runs. [Test-GatewayConnection.ps1](Test-GatewayConnection.ps1) holds the case catalog (server name forms, logins, encryption) and appends each outcome with the per-member error to `private\nested-fmnst\connection-tests\results.jsonl`. [New-NestedMirror.ps1](New-NestedMirror.ps1) also creates test mirrors with `-Database`, `-Tag`, `-CredentialType Windows` and `-Encryption NotEncrypted`.
+
+```powershell
+.\labs\nested\Invoke-NestedHost.ps1 -Phase Scenario -Data @{ steps = 'selfsigned,audit:on' }
+.\labs\nested\Test-GatewayConnection.ps1 -Case fqdn,fqdnplain,named,node1,windows -State selfsigned
+.\labs\nested\Invoke-NestedHost.ps1 -Phase Scenario -Data @{ steps = 'audit:show,audit:off,restore' }
+```
 
 ## Shut down
 
