@@ -143,7 +143,19 @@ A connection that already serves a Data Factory pipeline can still fail for mirr
 | Create the mirror on one table and start it | `Starting` for about 80 s, then `Stopped` with `AuthenticationError`: "Caller is not authorized to initiate the requested action. Sysadmin privileges are required." (SQL error 22902) |
 | An admin enables CDC on the database and the table (`sys.sp_cdc_enable_db`, `sys.sp_cdc_enable_table` with `@role_name = NULL`); same login; start again | `Running`, table `Replicating`, all rows replicated |
 
-The connection test checks the network path and the login, not the mirroring permissions. On SQL Server 2016–2022, mirroring enables CDC itself when the login is `sysadmin`; otherwise CDC must already be enabled on the database and on each table, and `SELECT` on the database is then enough, as the [mirroring tutorial](https://learn.microsoft.com/fabric/mirroring/sql-server-tutorial) states. Through the REST API the error is explicit. The portal wizard wasn't run in this test, so the message it shows for the same condition isn't recorded here.
+The connection test checks the network path and the login, not the mirroring permissions. On SQL Server 2016–2022, mirroring enables CDC itself when the login is `sysadmin`; otherwise CDC must already be enabled on the database and on each table, and `SELECT` on the database is then enough, as the [mirroring tutorial](https://learn.microsoft.com/fabric/mirroring/sql-server-tutorial) states.
+
+**Portal wizard.** The same conditions were then run through the portal (New item > Mirrored SQL Server > SQL Server database), with the connection created beforehand in `Manage connections and gateways`.
+
+| Condition | New source > Connect | Choose data | Create mirrored database |
+|---|---|---|---|
+| Gateway healthy, login not `sysadmin`, CDC off | Existing connection selected, OK | Tables listed | Item created; replication fails at start with the 22902 error above, shown in the replication status |
+| Gateway service stopped on both members | "An exception occurred: The data gateway could not be reached and may be offline"; the form returns to edit mode with an empty username and the **Use Azure Key Vault** button | not reached | – |
+| Gateway service stopped on one member | About 70 s wait, then OK | Tables listed in about 15 s | – |
+
+- Missing permissions or CDC show up only after the mirrored database is created. Check the replication status after creating it.
+- With the gateway offline, the edit form shows an empty username and the Key Vault button. The dialog doesn't display stored credentials, so this view doesn't mean that the credentials are missing.
+- None of these conditions produced "The Data Factory runtime is busy now" or "The integration runtime is busy now" at Choose data. The mirroring tutorial lists two tenant settings as prerequisites, "Service principals can use Fabric APIs" and "Users can access data stored in OneLake with apps external to Fabric"; the lab account can't change tenant settings, so their effect on the wizard wasn't tested.
 
 ## Capacity pause
 
