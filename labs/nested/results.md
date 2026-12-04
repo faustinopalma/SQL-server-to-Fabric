@@ -4,7 +4,7 @@ Both FCIs stayed mirrored through every test: planned moves, power loss of the o
 
 With both gateway members stopped, SQL Server 2025 kept publishing to Fabric and SQL Server 2022 waited for the gateway to return.
 
-[Test 8](#test-8-connection-creation-through-the-on-premises-gateway) maps the errors returned when a connection through the on-premises data gateway fails at creation, and shows that an untrusted server certificate passes the connection test but stops replication.
+[Test 8](#test-8-connection-creation-through-the-on-premises-gateway) maps the errors returned when a connection through the on-premises data gateway fails at creation, and shows that an untrusted server certificate passes the connection test but stops replication. [Test 9](#test-9-a-login-that-works-for-pipelines-on-a-database-without-cdc) shows that a login that passes the connection test, without `sysadmin` and on a database without CDC, stops the mirror at start.
 
 The lab and its build are described in [README.md](README.md); the reasons for each test are in the [design](../fci/nested-lab-design.md#tests).
 
@@ -132,6 +132,18 @@ What this means for a connection that fails at creation:
 - Use the FCI network name with the fixed port, or open UDP 1434 if the instance name is used. Node names don't work.
 - If the login is a SQL login, check that the server accepts SQL authentication.
 - A certificate problem doesn't stop the creation on the on-premises gateway. It stops the replication later, without changing the mirror status; check the table status after creating the mirror.
+
+## Test 9: a login that works for pipelines, on a database without CDC
+
+A connection that already serves a Data Factory pipeline can still fail for mirroring. The test used a new database on `SQL22\INST22` without CDC, with SQL Server Agent running, and a SQL login with `db_datareader` only. The connection used the instance name (`SQL22.onprem.test\INST22`, UDP 1434 open), `Encrypted`, privacy level Organizational, with the connection test enabled.
+
+| Step | Result |
+|---|---|
+| Create the connection | Created in 16 s |
+| Create the mirror on one table and start it | `Starting` for about 80 s, then `Stopped` with `AuthenticationError`: "Caller is not authorized to initiate the requested action. Sysadmin privileges are required." (SQL error 22902) |
+| An admin enables CDC on the database and the table (`sys.sp_cdc_enable_db`, `sys.sp_cdc_enable_table` with `@role_name = NULL`); same login; start again | `Running`, table `Replicating`, all rows replicated |
+
+The connection test checks the network path and the login, not the mirroring permissions. On SQL Server 2016–2022, mirroring enables CDC itself when the login is `sysadmin`; otherwise CDC must already be enabled on the database and on each table, and `SELECT` on the database is then enough, as the [mirroring tutorial](https://learn.microsoft.com/fabric/mirroring/sql-server-tutorial) states. Through the REST API the error is explicit. The portal wizard wasn't run in this test, so the message it shows for the same condition isn't recorded here.
 
 ## Capacity pause
 
