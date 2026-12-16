@@ -5,6 +5,8 @@ param(
     [string]$DisplayName,
     [string[]]$Tables = @('dbo.Orders', 'dbo.LoadEvents'),
     [string]$Database = 'FciMirrorLab',
+    # Overrides the FCI network name, for example the AG listener (AGL22.onprem.test,14334) or a replica (SQL22B.onprem.test,14333).
+    [string]$Server,
     # Suffix for the private connection and mirror files, so test mirrors don't overwrite the main ones.
     [string]$Tag = '',
     [string]$LoginFile = 'mirror-login.clixml',
@@ -21,7 +23,7 @@ $private = Join-Path $root "private\nested-$Prefix"
 $gateway = Get-Content -Raw (Join-Path $private 'gateway.json') | ConvertFrom-Json
 $workspace = Get-Content -Raw (Join-Path $root 'private\fci-fmfci\workspace.json') | ConvertFrom-Json
 $port = @{ '22' = 14331; '25' = 14332 }[$Instance]
-$server = "SQL$Instance.onprem.test,$port"
+$server = if ($Server) { $Server } else { "SQL$Instance.onprem.test,$port" }
 if (!$DisplayName) { $DisplayName = "NestedFci$Instance$Tag" }
 
 $token = az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv

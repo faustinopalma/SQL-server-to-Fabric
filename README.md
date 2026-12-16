@@ -54,7 +54,7 @@ Fabric Open Mirroring accepts change files from any publisher, so it is supporte
 | **FCI** | Two-node FCI on an Azure shared disk, domain controller with file share witness | Native mirroring through planned and unplanned failovers; Open Mirroring with a CDC publisher | [FCI lab](labs/fci/README.md), [native mirroring results](labs/fci/native-mirror-results.md), [partner compatibility](labs/fci/partner-compatibility.md), [publisher requirements](labs/fci/publisher-requirements.md), [Rust publisher](labs/fci/publisher-rs/README.md), [publisher results](labs/fci/publisher-results.md), [publisher development plan](labs/fci/publisher-development-plan.md), [on-premises validation](labs/fci/on-premises-validation.md), [nested lab design](labs/fci/nested-lab-design.md) |
 | AG | Two-replica synchronous Always On availability group with listener | The same tests on the supported high-availability topology, for comparison | [AG lab](labs/ag/README.md), [results](labs/ag/native-mirror-results.md), [AG and FCI compared](docs/ag-vs-fci.md) |
 | Stress | FCI and AG on the smallest instances | Heavy write load, repeated failovers, node loss and gateway scaling on both topologies | [Stress tests](labs/stress/README.md), [stress results](labs/stress/stress-results.md) |
-| Nested | SQL Server 2022 and 2025 FCIs on Hyper-V guests in one Azure VM, with iSCSI SAN, domain, on-premises data gateway cluster and Azure Arc | On-premises-like servers: failovers without a load balancer, storage and SAN loss, gateway member loss, SQL Server 2025 identity on an FCI | [Nested lab](labs/nested/README.md), [nested results](labs/nested/results.md), [design](labs/fci/nested-lab-design.md) |
+| Nested | SQL Server 2022 and 2025 FCIs on Hyper-V guests in one Azure VM, with iSCSI SAN, domain, on-premises data gateway cluster and Azure Arc | On-premises-like servers: failovers without a load balancer, storage and SAN loss, gateway member loss, SQL Server 2025 identity on an FCI; AG of two FCIs mirrored from the secondary | [Nested lab](labs/nested/README.md), [nested results](labs/nested/results.md), [AG of two FCIs](labs/nested/ag-fci.md), [design](labs/fci/nested-lab-design.md) |
 
 The [manual setup guides](docs/manual-setup/README.md) rebuild the infrastructure and databases of each lab step by step with Azure CLI, with a diagram that grows at every step: [standalone](docs/manual-setup/standalone.md), [FCI](docs/manual-setup/fci.md), [AG](docs/manual-setup/ag.md), [stress](docs/manual-setup/stress.md) and [nested](docs/manual-setup/nested.md).
 
@@ -93,6 +93,12 @@ The two versions reach Fabric by different paths. With SQL Server 2022 the gatew
 ![SQL Server 2025 FCI: the cluster restores the identity configuration on the new owner, and SQL Server publishes with the new owner's Arc identity](docs/fci-sql2025-identity.svg)
 
 Arc doesn't configure the managed identity on an FCI. The lab set it in the registry on each node; after a failover SQL Server published with the identity of the new owner. Details: [SQL Server 2025 identity on an FCI](labs/nested/results.md#sql-server-2025-identity-on-an-fci).
+
+### Availability group of two FCIs, mirrored from the secondary
+
+![AG22 with two FCI replicas on a four-node cluster, the AGL22 listener, the gateway cluster, the CDC publisher and three Fabric items](docs/ag-fci-nested.svg)
+
+Two SQL Server 2022 FCIs on the same four-node cluster form one availability group. Native mirroring through the listener, native mirroring pointed at the readable secondary, and the CDC publisher with read-only routing all delivered every change with exact parity, including at 40 operations/s through an AG failover. When the synchronous secondary copy failed, CDC capture on the primary stopped and every path stopped with it, while the mirror pointed at the secondary kept the status `Running`. Details: [AG of two FCIs](labs/nested/ag-fci.md).
 
 ## Standalone lab
 

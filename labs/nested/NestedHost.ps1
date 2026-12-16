@@ -76,30 +76,34 @@ function Invoke-GuestTask([string]$Vm, [string]$ScriptText, $Data, [int]$Minutes
     $json = $Data | ConvertTo-Json -Depth 6 -Compress
     Invoke-Guest $Vm {
         param($ScriptText, $Json, $Password, $Netbios, $Minutes)
-        $dir = 'C:\Lab\Task'
+        # One folder and task name per call: phases run concurrently (Workload and Ag both use DC01), and a shared name
+        # lets one call overwrite or unregister the task of another.
+        $id = 'LabTask-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+        $root = 'C:\Lab\Task'
+        [void](New-Item $root -ItemType Directory -Force)
+        $null = icacls $root /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F'
+        $dir = "$root\$id"
         [void](New-Item $dir -ItemType Directory -Force)
-        $null = icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F'
         $out = "$dir\task.out"
-        Remove-Item $out -ErrorAction SilentlyContinue
         Set-Content "$dir\task.json" $Json -Encoding UTF8
-        $wrapper = @'
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-$Data = Get-Content -Raw 'C:\Lab\Task\task.json' | ConvertFrom-Json
-Remove-Item 'C:\Lab\Task\task.json' -Force
-$text = try { (& ([scriptblock]::Create((Get-Content -Raw 'C:\Lab\Task\body.ps1'))) $Data 2>&1 | Out-String -Width 220) + 'TASK_OK' } catch { 'TASK_ERROR: ' + $_.Exception.GetBaseException().Message + ' @ ' + $_.InvocationInfo.PositionMessage }
-Set-Content -Path 'C:\Lab\Task\task.out' -Value $text -Encoding UTF8
-'@
+        $wrapper = @"
+`$ErrorActionPreference = 'Stop'
+`$ProgressPreference = 'SilentlyContinue'
+`$Data = Get-Content -Raw '$dir\task.json' | ConvertFrom-Json
+Remove-Item '$dir\task.json' -Force
+`$text = try { (& ([scriptblock]::Create((Get-Content -Raw '$dir\body.ps1'))) `$Data 2>&1 | Out-String -Width 220) + 'TASK_OK' } catch { 'TASK_ERROR: ' + `$_.Exception.GetBaseException().Message + ' @ ' + `$_.InvocationInfo.PositionMessage }
+Set-Content -Path '$dir\task.out' -Value `$text -Encoding UTF8
+"@
         Set-Content "$dir\body.ps1" $ScriptText -Encoding UTF8
         Set-Content "$dir\wrapper.ps1" $wrapper -Encoding UTF8
-        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\Lab\Task\wrapper.ps1'
-        $null = Register-ScheduledTask -TaskName LabTask -Action $action -User "$Netbios\Administrator" -Password $Password -RunLevel Highest -Force
-        Start-ScheduledTask -TaskName LabTask
+        $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $dir\wrapper.ps1"
+        $null = Register-ScheduledTask -TaskName $id -Action $action -User "$Netbios\Administrator" -Password $Password -RunLevel Highest -Force
+        Start-ScheduledTask -TaskName $id
         $deadline = [DateTime]::UtcNow.AddMinutes($Minutes)
-        do { Start-Sleep -Seconds 5 } while (((Get-ScheduledTask -TaskName LabTask).State -eq 'Running' -or !(Test-Path $out)) -and [DateTime]::UtcNow -lt $deadline)
-        $result = if (Test-Path $out) { Get-Content $out -Raw } else { "TASK_ERROR: no output (last result $((Get-ScheduledTaskInfo -TaskName LabTask).LastTaskResult))" }
-        Unregister-ScheduledTask -TaskName LabTask -Confirm:$false -ErrorAction SilentlyContinue
-        Remove-Item "$dir\body.ps1", "$dir\wrapper.ps1", "$dir\task.json", $out -Force -ErrorAction SilentlyContinue
+        do { Start-Sleep -Seconds 5 } while (((Get-ScheduledTask -TaskName $id).State -eq 'Running' -or !(Test-Path $out)) -and [DateTime]::UtcNow -lt $deadline)
+        $result = if (Test-Path $out) { Get-Content $out -Raw } else { "TASK_ERROR: no output (last result $((Get-ScheduledTaskInfo -TaskName $id).LastTaskResult))" }
+        Unregister-ScheduledTask -TaskName $id -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
         $result
     } -Arguments @($ScriptText, $json, $Sec.admin, $netbios, $Minutes)
 }
@@ -749,6 +753,51 @@ $($Data.grant)
             } -Arguments @($Sec.armToken, $Cfg.subscription, $Cfg.resourceGroup, $Cfg.tenant, $Cfg.location)
         }
     }
+    Publisher {
+        # CDC publisher (labs/fci/publisher-rs) on $Cfg.vm (default GW02): ODBC Driver 18, binary, configuration and a
+        # SYSTEM scheduled task, so SQL Server sees the computer account and OneLake sees the Arc identity.
+        # $Cfg.action: install (default) | restart | stop | logs
+        $vm = if ($Cfg.vm) { $Cfg.vm } else { 'GW02' }
+        Assert-Task $vm (Invoke-GuestTask $vm @'
+param($Data)
+$dir = 'C:\CdcPublisher'; $task = 'CdcPublisher'
+function Get-Tail { if (Test-Path "$dir\logs\publisher.jsonl") { Get-Content "$dir\logs\publisher.jsonl" -Tail ([int]$Data.tail) } ; if (Test-Path "$dir\logs\stderr.log") { Get-Content "$dir\logs\stderr.log" -Tail 10 } }
+switch ($Data.action) {
+    'logs' { Get-Tail; return }
+    'stop' { Stop-ScheduledTask -TaskName $task; Get-Process cdc-publisher -ErrorAction SilentlyContinue | Stop-Process -Force; 'stopped'; return }
+    'restart' { Stop-ScheduledTask -TaskName $task; Get-Process cdc-publisher -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Start-ScheduledTask -TaskName $task; Start-Sleep 45; Get-Tail; return }
+}
+[void](New-Item "$dir\logs" -ItemType Directory -Force)
+$null = icacls $dir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F'
+if (!(Get-OdbcDriver -Name 'ODBC Driver 18 for SQL Server' -Platform '64-bit' -ErrorAction SilentlyContinue)) {
+    $msi = "$env:TEMP\msodbcsql18.msi"
+    Invoke-WebRequest $Data.odbcUrl -OutFile $msi -UseBasicParsing
+    $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart IACCEPTMSODBCSQLLICENSETERMS=YES" -Wait -PassThru
+    if ($p.ExitCode -notin 0, 3010) { throw "ODBC Driver 18 setup failed with exit code $($p.ExitCode)." }
+}
+if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $task }
+Get-Process cdc-publisher -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 2
+Invoke-WebRequest $Data.publisherUrl -OutFile "$dir\cdc-publisher.exe" -UseBasicParsing
+Set-Content "$dir\publisher.toml" $Data.toml -Encoding UTF8
+Set-Content "$dir\run-publisher.cmd" -Encoding ASCII -Value @"
+@echo off
+cd /d $dir
+:loop
+cdc-publisher.exe -c publisher.toml run >nul 2>>logs\stderr.log
+if errorlevel 3 (timeout /t 300 /nobreak >nul) else (timeout /t 10 /nobreak >nul)
+goto loop
+"@
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$dir\run-publisher.cmd`"" -WorkingDirectory $dir
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+$null = Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -Principal $principal -Trigger (New-ScheduledTaskTrigger -AtStartup) -Force
+& "$dir\cdc-publisher.exe" --version
+Start-ScheduledTask -TaskName $task
+Start-Sleep -Seconds 60
+Get-Tail
+'@ @{ action = $(if ($Cfg.action) { $Cfg.action } else { 'install' }); tail = $(if ($Cfg.tail) { [int]$Cfg.tail } else { 30 }); toml = $Cfg.publisherToml; publisherUrl = $Cfg.publisherUrl; odbcUrl = 'https://go.microsoft.com/fwlink/?linkid=2378279' } 20)
+    }
     Gateway {
         # On-premises data gateway cluster: GW01 creates it, GW02 joins as a member. Registration uses the
         # DataGateway module (PowerShell 7) with a service principal, so no interactive sign-in is needed.
@@ -821,7 +870,7 @@ $out
     Ag {
         # Always On availability group AG22 whose two replicas are FCIs: SQL22\INST22 (SQLN1/SQLN2) and
         # SQL22B\INST22B (SQLN3/SQLN4); see ag-fci.md. Steps (comma-separated, in build order):
-        # owners | hadr | endpoints | database | create | seed | listener | cdcjobs | failover:<22|22B> | status
+        # owners | hadr | endpoints | database | create | seed | listener | cdcjobs | failover:<22|22B> | reseed | status
         $members = @($instances | Where-Object Key -in '22', '22B')
         $db = $ag.Database
         $guardJob = "$($ag.Name) CDC role guard"
@@ -1009,6 +1058,46 @@ END;
 SELECT ar.replica_server_name, drs.synchronization_state_desc, drs.synchronization_health_desc
 FROM sys.dm_hadr_database_replica_states AS drs JOIN sys.availability_replicas AS ar ON ar.replica_id = drs.replica_id
 WHERE drs.database_id = DB_ID(N'$db');
+"@ -Minutes 10
+                }
+                'reseed' {
+                    # Rebuilds the secondary copy from a fresh full and log backup of the current primary (for example after error 9004).
+                    # A damaged secondary copy cannot run SET HADR OFF (it tries to recover first), so the database leaves the AG on the
+                    # primary; the secondary copy then drops from RESTORING state. The primary database stays online throughout.
+                    $p = Get-AgPrimary
+                    $s = $members | Where-Object Key -ne $p.Key
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+IF EXISTS (SELECT 1 FROM sys.availability_databases_cluster AS d JOIN sys.availability_groups AS g ON g.group_id = d.group_id
+           WHERE g.name = N'$($ag.Name)' AND d.database_name = N'$db')
+    ALTER AVAILABILITY GROUP [$($ag.Name)] REMOVE DATABASE [$db];
+"@
+                    Invoke-LabSql (Get-InstanceServer $s) @"
+DECLARE @Deadline datetime2 = DATEADD(second, 60, SYSUTCDATETIME());
+WHILE EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db') AND is_local = 1) AND SYSUTCDATETIME() < @Deadline
+    WAITFOR DELAY '00:00:02';
+IF DB_ID(N'$db') IS NOT NULL DROP DATABASE [$db];
+SELECT 'secondary copy dropped on ' + @@SERVERNAME;
+"@ -Minutes 10
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+BACKUP DATABASE [$db] TO DISK = N'$seedShare\$db.bak' WITH INIT, FORMAT, COMPRESSION;
+ALTER AVAILABILITY GROUP [$($ag.Name)] ADD DATABASE [$db];
+BACKUP LOG [$db] TO DISK = N'$seedShare\$db.trn' WITH INIT, FORMAT, COMPRESSION;
+"@ -Minutes 30
+                    Invoke-LabSql (Get-InstanceServer $s) @"
+RESTORE DATABASE [$db] FROM DISK = N'$seedShare\$db.bak' WITH NORECOVERY, REPLACE,
+    MOVE N'$db' TO N'$($s.Data):\Data\$db.mdf', MOVE N'${db}_log' TO N'$($s.Log):\Log\${db}_log.ldf';
+RESTORE LOG [$db] FROM DISK = N'$seedShare\$db.trn' WITH NORECOVERY;
+ALTER DATABASE [$db] SET HADR AVAILABILITY GROUP = [$($ag.Name)];
+"@ -Minutes 30
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+DECLARE @Deadline datetime2 = DATEADD(second, 300, SYSUTCDATETIME());
+WHILE EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db') AND synchronization_state_desc <> N'SYNCHRONIZED')
+BEGIN
+    IF SYSUTCDATETIME() > @Deadline THROW 51010, 'The secondary did not reach SYNCHRONIZED in 300 s.', 1;
+    WAITFOR DELAY '00:00:02';
+END;
+SELECT ar.replica_server_name, drs.synchronization_state_desc FROM sys.dm_hadr_database_replica_states AS drs
+JOIN sys.availability_replicas AS ar ON ar.replica_id = drs.replica_id WHERE drs.database_id = DB_ID(N'$db');
 "@ -Minutes 10
                 }
                 'listener' {

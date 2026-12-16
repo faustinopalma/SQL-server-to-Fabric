@@ -2,7 +2,7 @@
 
 This lab runs two SQL Server failover cluster instances on Hyper-V guests inside one Azure VM, so that the servers look like an on-premises installation: a single-subnet cluster without a load balancer, an iSCSI SAN with multipath, Active Directory with its own certificate authority, an on-premises data gateway cluster, and Azure Arc on machines that Azure sees as non-Azure servers. One FCI runs SQL Server 2022 (CDC path), the other SQL Server 2025 (change feed path with Arc and a managed identity). Both are mirrored to Fabric through the same gateway cluster.
 
-The [design](../fci/nested-lab-design.md) explains why the lab exists and which on-premises questions it answers. The [results](results.md) report the tests.
+The [design](../fci/nested-lab-design.md) explains why the lab exists and which on-premises questions it answers. The [results](results.md) report the tests. [AG of two FCIs](ag-fci.md) adds two nodes and a second SQL Server 2022 FCI, joins both 2022 FCIs in an availability group, and mirrors it from the primary and from the secondary.
 
 ![Nested Hyper-V lab with two FCIs](../../docs/fci-nested-lab.svg)
 
@@ -14,12 +14,14 @@ The [design](../fci/nested-lab-design.md) explains why the lab exists and which 
 | DC01 | 2 / 4 GiB | Domain `onprem.test`, DNS, enterprise root CA (AD CS), file share witness, workload client |
 | SAN01 | 2 / 4 GiB | iSCSI Target Server, one portal on each storage switch, four LUNs (data and log for each FCI) |
 | SQLN1, SQLN2 | 4 / 16 GiB | Failover cluster `SQLCLU`, MPIO round robin over both storage switches, Arc Connected Machine agent |
+| SQLN3, SQLN4 | 4 / 16 GiB | Same cluster, nodes of `SQL22B\INST22B` only ([AG of two FCIs](ag-fci.md)) |
 | GW01, GW02 | 2 / 8 GiB | On-premises data gateway, one cluster with two members |
 
 | FCI | Network name and IP | Port | Version | Mirror |
 |---|---|---|---|---|
 | `SQL22\INST22` | SQL22, 192.168.50.41 | 14331 | SQL Server 2022 Developer RTM | `NestedFci22`, source type `MSSQL`, CDC |
 | `SQL25\INST25` | SQL25, 192.168.50.42 | 14332 | SQL Server 2025 Developer RTM | `NestedFci25b`, source type `SqlServer2025`, change feed |
+| `SQL22B\INST22B` | SQL22B, 192.168.50.43 | 14333 | SQL Server 2022 Developer RTM | Secondary replica of AG `AG22` (listener `AGL22`, 192.168.50.44, port 14334); `AgFciNativeListener`, `AgFciNativeSecondary`, `AgFciPublisher` |
 
 Each FCI has a fixed port, a certificate for its network name issued by the domain CA, and runs under a domain service account (`svc-sql22`, `svc-sql25`). The gateway members trust the domain root, so the Fabric connections use `Encrypted` with certificate validation. Fabric authenticates to both instances with a SQL login through the gateway. The SQL Server 2025 nodes publish to OneLake with the Arc system-assigned managed identity of the node that owns the instance.
 
@@ -31,7 +33,8 @@ Everything runs from a workstation with Azure CLI signed in. No guest needs a ro
 
 1. [New-NestedHost.ps1](New-NestedHost.ps1) creates the resource group, the VNet and the host VM.
 2. [Invoke-NestedHost.ps1](Invoke-NestedHost.ps1) sends one phase of [NestedHost.ps1](NestedHost.ps1) to the host as a managed Run Command running as SYSTEM. The host drives the guests through PowerShell Direct; work that needs a full domain token (cluster and SQL Setup, gateway registration) runs in a guest scheduled task. Secrets travel as protected parameters and are stored only under `private\`.
-3. [New-NestedMirror.ps1](New-NestedMirror.ps1) creates the gateway connection (credentials encrypted with each member's public key) and the mirrored database.
+3. [New-NestedMirror.ps1](New-NestedMirror.ps1) creates the gateway connection (credentials encrypted with each member's public key) and the mirrored database; `-Server` points it at the AG listener or a replica.
+4. [New-NestedPublisher.ps1](New-NestedPublisher.ps1) creates an Open Mirroring item and installs the [CDC publisher](../fci/publisher-rs/README.md) on a gateway member with its Arc identity.
 
 ```powershell
 .\labs\nested\New-NestedHost.ps1
@@ -63,6 +66,8 @@ foreach ($p in 'Network','Media','BaseImage','Guests','Domain','Join','San','Clu
 | `Workload`, `Parity` | Synthetic transactions from DC01 through the network names ([NestedWorkload.ps1](NestedWorkload.ps1)); source aggregates for the parity check |
 | `Fault` | Fault steps from the host: `move`, `crash` (power off the owner), `nicoff`, `storageoff`, `sanreset`, `gwstop` |
 | `Scenario` | Server-side states for the [connection tests](results.md#test-8-connection-creation-through-the-on-premises-gateway) on `SQL22\INST22`, listed in the next table |
+| `Ag` | Availability group `AG22` over the two SQL Server 2022 FCIs: `owners`, `hadr`, `endpoints`, `database`, `create`, `seed`, `listener`, `cdcjobs`, `failover:<22\|22B>`, `reseed`, `status` ([AG of two FCIs](ag-fci.md#build)) |
+| `Publisher` | CDC publisher on a guest as a SYSTEM scheduled task: `install`, `restart`, `stop`, `logs` |
 | `Exec`, `Status` | Diagnosis |
 
 | Scenario step | Effect |
