@@ -4,12 +4,13 @@ param($Data)
 # as a domain administrator (Windows authentication). Each operation keeps its GUID across retries, so
 # dbo.ApplyOrderChange stays idempotent when a commit is acknowledged during a failover.
 $loop = {
-    param([string]$Server, [int]$Seconds, [double]$Rate)
+    param([string]$Server, [int]$Seconds, [double]$Rate, [string]$Database)
     $ErrorActionPreference = 'Stop'
     $b = [System.Data.SqlClient.SqlConnectionStringBuilder]::new(
-        'Initial Catalog=FciMirrorLab;Integrated Security=True;Encrypt=True;Connect Timeout=4;Pooling=False')
+        'Integrated Security=True;Encrypt=True;Connect Timeout=4;Pooling=False')
+    $b['Initial Catalog'] = $Database
     $b['Data Source'] = "tcp:$Server"
-    $transient = -2, 0, 20, 53, 64, 121, 233, 258, 596, 823, 824, 922, 926, 942, 945, 1205, 3313, 3314, 3414, 4060, 9001, 10053, 10054, 10060, 11001, 40613
+    $transient = -2, 0, 20, 53, 64, 121, 233, 258, 596, 823, 824, 922, 926, 942, 945, 976, 978, 983, 1205, 3313, 3314, 3414, 3906, 4060, 9001, 10053, 10054, 10060, 11001, 40613
     $connection = [System.Data.SqlClient.SqlConnection]::new($b.ConnectionString)
     $connection.Open()
     $cmd = $connection.CreateCommand()
@@ -71,7 +72,7 @@ $loop = {
         ownerChanges = $transitions -join ' | '
     } | ConvertTo-Json -Compress
 }
-$jobs = foreach ($s in @($Data.servers)) { Start-Job -ScriptBlock $loop -ArgumentList $s, ([int]$Data.seconds), ([double]$Data.rate) }
+$jobs = foreach ($s in @($Data.servers)) { Start-Job -ScriptBlock $loop -ArgumentList $s, ([int]$Data.seconds), ([double]$Data.rate), $(if ($Data.database) { [string]$Data.database } else { 'FciMirrorLab' }) }
 $null = $jobs | Wait-Job
 foreach ($j in $jobs) {
     $r = Receive-Job $j -ErrorVariable failed 2>$null

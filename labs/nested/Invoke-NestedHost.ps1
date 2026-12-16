@@ -52,12 +52,16 @@ $payload = @"
 param([string]`$Secrets)
 `$ErrorActionPreference = 'Stop'
 `$ProgressPreference = 'SilentlyContinue'
+`$out = [Collections.Generic.List[object]]::new()
 try {
     `$cfg = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$configText')) | ConvertFrom-Json
     `$sec = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(`$Secrets)) | ConvertFrom-Json
-    & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$code')))) '$Phase' `$cfg `$sec 2>&1 | Out-String -Width 220
+    & ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$code')))) '$Phase' `$cfg `$sec 2>&1 | ForEach-Object { `$out.Add(`$_) }
+    `$out | Out-String -Width 220
     'NESTED_PHASE_OK'
 } catch {
+    # Keep the output produced before the failure; it shows which step failed.
+    `$out | Out-String -Width 220
     'NESTED_PHASE_ERROR: ' + `$_.Exception.GetBaseException().Message + ' @ ' + `$_.InvocationInfo.PositionMessage
     exit 1
 }

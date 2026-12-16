@@ -18,13 +18,29 @@ $guests = @(
     [pscustomobject]@{ Name = 'SAN01'; Ip = "$net.20"; Cpu = 2; MemGb = 4;  Storage = @('192.168.51.20','192.168.52.20'); DataGb = 400; Dvd = 0 }
     [pscustomobject]@{ Name = 'SQLN1'; Ip = "$net.31"; Cpu = 4; MemGb = 16; Storage = @('192.168.51.31','192.168.52.31'); DataGb = 0;   Dvd = 2 }
     [pscustomobject]@{ Name = 'SQLN2'; Ip = "$net.32"; Cpu = 4; MemGb = 16; Storage = @('192.168.51.32','192.168.52.32'); DataGb = 0;   Dvd = 2 }
+    # Second FCI (INST22B), the secondary replica of the AG-of-FCIs scenario (ag-fci.md).
+    [pscustomobject]@{ Name = 'SQLN3'; Ip = "$net.33"; Cpu = 4; MemGb = 16; Storage = @('192.168.51.33','192.168.52.33'); DataGb = 0;   Dvd = 2 }
+    [pscustomobject]@{ Name = 'SQLN4'; Ip = "$net.34"; Cpu = 4; MemGb = 16; Storage = @('192.168.51.34','192.168.52.34'); DataGb = 0;   Dvd = 2 }
     [pscustomobject]@{ Name = 'GW01';  Ip = "$net.51"; Cpu = 2; MemGb = 8;  Storage = @();                              DataGb = 0;   Dvd = 0 }
     [pscustomobject]@{ Name = 'GW02';  Ip = "$net.52"; Cpu = 2; MemGb = 8;  Storage = @();                              DataGb = 0;   Dvd = 0 }
 )
 $instances = @(
-    [pscustomobject]@{ Key = '22'; Instance = 'INST22'; Network = 'SQL22'; Ip = "$net.41"; Port = 14331; Account = 'svc-sql22'; Data = 'G'; Log = 'H'; Major = 16; Iso = 'SQL2022' }
-    [pscustomobject]@{ Key = '25'; Instance = 'INST25'; Network = 'SQL25'; Ip = "$net.42"; Port = 14332; Account = 'svc-sql25'; Data = 'I'; Log = 'J'; Major = 17; Iso = 'SQL2025' }
+    [pscustomobject]@{ Key = '22'; Instance = 'INST22'; Network = 'SQL22'; Ip = "$net.41"; Port = 14331; Account = 'svc-sql22'; Data = 'G'; Log = 'H'; Major = 16; Iso = 'SQL2022'; Nodes = @('SQLN1','SQLN2'); DvdIndex = 0; Alt = @('AGL22') }
+    [pscustomobject]@{ Key = '25'; Instance = 'INST25'; Network = 'SQL25'; Ip = "$net.42"; Port = 14332; Account = 'svc-sql25'; Data = 'I'; Log = 'J'; Major = 17; Iso = 'SQL2025'; Nodes = @('SQLN1','SQLN2'); DvdIndex = 1; Alt = @() }
+    [pscustomobject]@{ Key = '22B'; Instance = 'INST22B'; Network = 'SQL22B'; Ip = "$net.43"; Port = 14333; Account = 'svc-sql22'; Data = 'K'; Log = 'L'; Major = 16; Iso = 'SQL2022'; Nodes = @('SQLN3','SQLN4'); DvdIndex = 0; Alt = @('AGL22') }
 )
+# Shared-disk sets: each iSCSI target is presented only to the nodes of its FCIs (asymmetric storage in one cluster).
+$storageSets = @(
+    [pscustomobject]@{ Target = 'fci'; Nodes = @('SQLN1','SQLN2'); Luns = @(
+        [pscustomobject]@{ Name = 'fci22-data'; Gb = 64; Letter = 'G'; Label = 'FCI22-DATA' }
+        [pscustomobject]@{ Name = 'fci22-log';  Gb = 32; Letter = 'H'; Label = 'FCI22-LOG' }
+        [pscustomobject]@{ Name = 'fci25-data'; Gb = 65; Letter = 'I'; Label = 'FCI25-DATA' }
+        [pscustomobject]@{ Name = 'fci25-log';  Gb = 33; Letter = 'J'; Label = 'FCI25-LOG' }) }
+    [pscustomobject]@{ Target = 'fcib'; Nodes = @('SQLN3','SQLN4'); Luns = @(
+        [pscustomobject]@{ Name = 'fci22b-data'; Gb = 66; Letter = 'K'; Label = 'FCI22B-DATA' }
+        [pscustomobject]@{ Name = 'fci22b-log';  Gb = 34; Letter = 'L'; Label = 'FCI22B-LOG' }) }
+)
+$ag = [pscustomobject]@{ Name = 'AG22'; Database = 'AgFciLab'; Listener = 'AGL22'; ListenerIp = "$net.44"; ListenerPort = 14334; Seed = 'AgSeed' }
 function Secure([string]$s) { ConvertTo-SecureString $s -AsPlainText -Force }
 $localAdmin = [pscredential]::new('Administrator', (Secure $Sec.admin))
 $domainAdmin = [pscredential]::new("$netbios\Administrator", (Secure $Sec.admin))
@@ -92,6 +108,25 @@ function Assert-Task([string]$Vm, [string]$Text) {
     if ($Text -notmatch 'TASK_OK') { throw "Task on $Vm failed: $Text" }
     ($Text -replace 'TASK_OK', '').Trim()
 }
+# Runs T-SQL batches (split on GO, one connection) with Windows authentication from a guest task; returns rows joined with ' | '.
+function Invoke-LabSql([string]$Server, [string]$Text, [hashtable]$Parameters = @{}, [string]$Database = 'master', [string]$Vm = 'DC01', [int]$Minutes = 15) {
+    Assert-Task $Vm (Invoke-GuestTask $Vm @'
+param($Data)
+$c = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$($Data.server);Database=$($Data.database);Integrated Security=True;Encrypt=True;TrustServerCertificate=True;Connect Timeout=30")
+try {
+    $c.Open()
+    foreach ($batch in ($Data.text -split '(?im)^\s*GO\s*$')) {
+        if (!$batch.Trim()) { continue }
+        $cmd = $c.CreateCommand(); $cmd.CommandTimeout = 1800; $cmd.CommandText = $batch
+        foreach ($p in $Data.parameters.PSObject.Properties) { [void]$cmd.Parameters.AddWithValue($p.Name, [string]$p.Value) }
+        $r = $cmd.ExecuteReader()
+        do { while ($r.Read()) { (0..($r.FieldCount - 1) | ForEach-Object { $r[$_] }) -join ' | ' } } while ($r.NextResult())
+        $r.Dispose(); $cmd.Dispose()
+    }
+} finally { $c.Dispose() }
+'@ @{ server = $Server; database = $Database; text = $Text; parameters = $Parameters } $Minutes)
+}
+function Get-InstanceServer($i) { "$($i.Network).$domain,$($i.Port)" }
 
 switch ($Phase) {
     HyperV {
@@ -347,81 +382,99 @@ if ($LASTEXITCODE -ne 0) { throw "dsacls failed with $LASTEXITCODE." }
         }
     }
     San {
-        $initiators = $guests | Where-Object Name -like 'SQLN*' | ForEach-Object { $_.Storage } | ForEach-Object { "IPAddress:$_" }
-        Invoke-Guest SAN01 {
-            param($Initiators)
-            if (!(Get-WindowsFeature FS-iSCSITarget-Server).Installed) { $null = Install-WindowsFeature FS-iSCSITarget-Server -IncludeManagementTools }
-            if (!(Get-Volume -DriveLetter E -ErrorAction SilentlyContinue)) {
-                Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1 | Initialize-Disk -PartitionStyle GPT -PassThru |
-                    New-Partition -UseMaximumSize -DriveLetter E | Format-Volume -FileSystem NTFS -NewFileSystemLabel SAN -AllocationUnitSize 65536 -Confirm:$false | Out-Null
-            }
-            [void](New-Item E:\iSCSI -ItemType Directory -Force)
-            if (!(Get-IscsiServerTarget -TargetName fci -ErrorAction SilentlyContinue)) { $null = New-IscsiServerTarget -TargetName fci -InitiatorIds $Initiators }
-            foreach ($l in @(@('fci22-data', 64), @('fci22-log', 32), @('fci25-data', 65), @('fci25-log', 33))) {
-                $p = "E:\iSCSI\$($l[0]).vhdx"
-                if (!(Test-Path $p)) { $null = New-IscsiVirtualDisk -Path $p -SizeBytes ([int64]$l[1] * 1GB) }
-                if (!((Get-IscsiServerTarget -TargetName fci).LunMappings | Where-Object Path -eq $p)) { Add-IscsiVirtualDiskTargetMapping -TargetName fci -Path $p }
-            }
-            $t = Get-IscsiServerTarget -TargetName fci
-            "Target $($t.TargetIqn): $($t.LunMappings.Count) LUNs; initiators $($t.InitiatorIds.Value -join ',')"
-        } -Arguments @(, [string[]]$initiators)
+        # One iSCSI target per storage set; $Cfg.target limits the run to one set (fci or fcib).
+        $sets = $storageSets | Where-Object { !$Cfg.target -or $_.Target -in @($Cfg.target -split ',') }
         $sanPortals = @('192.168.51.20', '192.168.52.20')
-        foreach ($g in $guests | Where-Object Name -like 'SQLN*') {
-            $n = $g.Name
-            $restart = Invoke-Guest $n {
-                $r = Install-WindowsFeature Failover-Clustering, Multipath-IO -IncludeManagementTools
-                Set-Service MSiSCSI -StartupType Automatic
-                Start-Service MSiSCSI
-                [string]$r.RestartNeeded
-            }
-            if ($restart -eq 'Yes') { Write-Step "$n restarting after feature install."; Restart-Guest $n }
-            $claimed = Invoke-Guest $n {
-                # The MPIO WMI provider can lag a few seconds behind PowerShell Direct after a reboot.
-                for ($i = 0; ; $i++) { try { return [bool](Get-MSDSMAutomaticClaimSettings -ErrorAction Stop)['iSCSI'] } catch { if ($i -ge 12) { throw }; Start-Sleep 10 } }
-            }
-            if (!$claimed) {
-                Invoke-Guest $n { Enable-MSDSMAutomaticClaim -BusType iSCSI; Set-MSDSMGlobalDefaultLoadBalancePolicy -Policy RR }
-                Write-Step "$n restarting after MPIO claim."
-                Restart-Guest $n
-            }
-            Invoke-Guest $n {
-                param($Mine, $San)
-                for ($i = 0; $i -lt 2; $i++) {
-                    if (!(Get-IscsiTargetPortal | Where-Object TargetPortalAddress -eq $San[$i])) {
-                        $null = New-IscsiTargetPortal -TargetPortalAddress $San[$i] -InitiatorPortalAddress $Mine[$i]
-                    }
+        foreach ($set in $sets) {
+            $initiators = $guests | Where-Object Name -in $set.Nodes | ForEach-Object { $_.Storage } | ForEach-Object { "IPAddress:$_" }
+            Invoke-Guest SAN01 {
+                param($Target, $Initiators, $Luns)
+                if (!(Get-WindowsFeature FS-iSCSITarget-Server).Installed) { $null = Install-WindowsFeature FS-iSCSITarget-Server -IncludeManagementTools }
+                if (!(Get-Volume -DriveLetter E -ErrorAction SilentlyContinue)) {
+                    Get-Disk | Where-Object PartitionStyle -eq 'RAW' | Select-Object -First 1 | Initialize-Disk -PartitionStyle GPT -PassThru |
+                        New-Partition -UseMaximumSize -DriveLetter E | Format-Volume -FileSystem NTFS -NewFileSystemLabel SAN -AllocationUnitSize 65536 -Confirm:$false | Out-Null
                 }
-                $target = Get-IscsiTarget | Select-Object -First 1
-                for ($i = 0; $i -lt 2; $i++) {
-                    if (!(Get-IscsiConnection -ErrorAction SilentlyContinue | Where-Object TargetAddress -eq $San[$i])) {
-                        $null = Connect-IscsiTarget -NodeAddress $target.NodeAddress -TargetPortalAddress $San[$i] -InitiatorPortalAddress $Mine[$i] `
-                            -IsMultipathEnabled $true -IsPersistent $true
-                    }
+                [void](New-Item E:\iSCSI -ItemType Directory -Force)
+                if (!(Get-IscsiServerTarget -TargetName $Target -ErrorAction SilentlyContinue)) { $null = New-IscsiServerTarget -TargetName $Target -InitiatorIds $Initiators }
+                foreach ($l in $Luns) {
+                    $p = "E:\iSCSI\$($l.Name).vhdx"
+                    if (!(Test-Path $p)) { $null = New-IscsiVirtualDisk -Path $p -SizeBytes ([int64]$l.Gb * 1GB) }
+                    if (!((Get-IscsiServerTarget -TargetName $Target).LunMappings | Where-Object Path -eq $p)) { Add-IscsiVirtualDiskTargetMapping -TargetName $Target -Path $p }
                 }
-                Start-Sleep -Seconds 5
-                "$env:COMPUTERNAME sessions=$(@(Get-IscsiSession).Count) iscsiDisks=$(@(Get-Disk | Where-Object BusType -eq 'iSCSI').Count)"
-            } -Arguments @($g.Storage, $sanPortals)
-        }
-        Invoke-Guest SQLN1 {
-            $map = @{ 64 = @('G', 'FCI22-DATA'); 32 = @('H', 'FCI22-LOG'); 65 = @('I', 'FCI25-DATA'); 33 = @('J', 'FCI25-LOG') }
-            $disks = @(Get-Disk | Where-Object BusType -eq 'iSCSI')
-            if ($disks.Count -ne 4) { throw "Expected 4 iSCSI disks with MPIO, found $($disks.Count)." }
-            foreach ($d in $disks) {
-                $m = $map[[int]($d.Size / 1GB)]
-                if (!$m) { throw "Unexpected LUN size $($d.Size)." }
-                if ($d.PartitionStyle -ne 'RAW') { continue }
-                if ($d.IsOffline) { Set-Disk -Number $d.Number -IsOffline $false }
-                Set-Disk -Number $d.Number -IsReadOnly $false
-                Initialize-Disk -Number $d.Number -PartitionStyle GPT
-                New-Partition -DiskNumber $d.Number -UseMaximumSize -DriveLetter $m[0] |
-                    Format-Volume -FileSystem NTFS -NewFileSystemLabel $m[1] -AllocationUnitSize 65536 -Confirm:$false | Out-Null
+                $t = Get-IscsiServerTarget -TargetName $Target
+                "Target $($t.TargetIqn): $($t.LunMappings.Count) LUNs; initiators $($t.InitiatorIds.Value -join ',')"
+            } -Arguments @($set.Target, [string[]]$initiators, $set.Luns)
+            foreach ($g in $guests | Where-Object Name -in $set.Nodes) {
+                $n = $g.Name
+                $restart = Invoke-Guest $n {
+                    $r = Install-WindowsFeature Failover-Clustering, Multipath-IO -IncludeManagementTools
+                    Set-Service MSiSCSI -StartupType Automatic
+                    Start-Service MSiSCSI
+                    # MPIO's WMI classes exist only after the reboot that follows the feature install, which RestartNeeded does not always report.
+                    if ($r.RestartNeeded -eq 'Yes' -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')) { 'Yes' } else { 'No' }
+                }
+                if ($restart -eq 'Yes') { Write-Step "$n restarting after feature install."; Restart-Guest $n }
+                $claimed = Invoke-Guest $n {
+                    # The MPIO WMI provider can lag a few seconds behind PowerShell Direct after a reboot.
+                    for ($i = 0; ; $i++) { try { return [bool](Get-MSDSMAutomaticClaimSettings -ErrorAction Stop)['iSCSI'] } catch { if ($i -ge 12) { throw }; Start-Sleep 10 } }
+                }
+                if (!$claimed) {
+                    Invoke-Guest $n { Enable-MSDSMAutomaticClaim -BusType iSCSI; Set-MSDSMGlobalDefaultLoadBalancePolicy -Policy RR }
+                    Write-Step "$n restarting after MPIO claim."
+                    Restart-Guest $n
+                }
+                Invoke-Guest $n {
+                    param($Mine, $San, $Target)
+                    # After the MPIO reboot the initiator service and its WMI provider can start a minute after PowerShell Direct is available.
+                    Set-Service MSiSCSI -StartupType Automatic
+                    for ($try = 0; ; $try++) {
+                        try {
+                            Start-Service MSiSCSI -ErrorAction Stop
+                            for ($i = 0; $i -lt 2; $i++) {
+                                if (!(Get-IscsiTargetPortal -ErrorAction Stop | Where-Object TargetPortalAddress -eq $San[$i])) {
+                                    $null = New-IscsiTargetPortal -TargetPortalAddress $San[$i] -InitiatorPortalAddress $Mine[$i] -ErrorAction Stop
+                                }
+                            }
+                            break
+                        } catch { if ($try -ge 12) { throw }; Start-Sleep -Seconds 10 }
+                    }
+                    Get-IscsiTargetPortal | Update-IscsiTargetPortal | Out-Null
+                    $target = Get-IscsiTarget | Where-Object NodeAddress -like "*:san01-$Target-target" | Select-Object -First 1
+                    if (!$target) { throw "iSCSI target $Target not discovered: $((Get-IscsiTarget).NodeAddress -join ',')" }
+                    for ($i = 0; $i -lt 2; $i++) {
+                        for ($try = 0; !(Get-IscsiConnection -ErrorAction SilentlyContinue | Where-Object TargetAddress -eq $San[$i]); $try++) {
+                            try {
+                                $null = Connect-IscsiTarget -NodeAddress $target.NodeAddress -TargetPortalAddress $San[$i] -InitiatorPortalAddress $Mine[$i] `
+                                    -IsMultipathEnabled $true -IsPersistent $true -ErrorAction Stop
+                            } catch { if ($try -ge 6) { throw }; Start-Sleep -Seconds 10 }
+                        }
+                    }
+                    Start-Sleep -Seconds 5
+                    "$env:COMPUTERNAME sessions=$(@(Get-IscsiSession).Count) iscsiDisks=$(@(Get-Disk | Where-Object BusType -eq 'iSCSI').Count)"
+                } -Arguments @($g.Storage, $sanPortals, $set.Target)
             }
-            Get-Volume | Where-Object FileSystemLabel -like 'FCI*' | Sort-Object DriveLetter |
-                Select-Object DriveLetter, FileSystemLabel, @{n='Gb';e={[int]($_.Size/1GB)}} | Format-Table -AutoSize | Out-String
-            (mpclaim.exe -s -d | Out-String).Trim()
+            Invoke-Guest $set.Nodes[0] {
+                param($Luns)
+                $disks = @(Get-Disk | Where-Object BusType -eq 'iSCSI')
+                if ($disks.Count -ne $Luns.Count) { throw "Expected $($Luns.Count) iSCSI disks with MPIO, found $($disks.Count)." }
+                foreach ($d in $disks) {
+                    $m = $Luns | Where-Object { $_.Gb -eq [int]($d.Size / 1GB) }
+                    if (!$m) { throw "Unexpected LUN size $($d.Size)." }
+                    if ($d.PartitionStyle -ne 'RAW') { continue }
+                    if ($d.IsOffline) { Set-Disk -Number $d.Number -IsOffline $false }
+                    Set-Disk -Number $d.Number -IsReadOnly $false
+                    Initialize-Disk -Number $d.Number -PartitionStyle GPT
+                    New-Partition -DiskNumber $d.Number -UseMaximumSize -DriveLetter $m.Letter |
+                        Format-Volume -FileSystem NTFS -NewFileSystemLabel $m.Label -AllocationUnitSize 65536 -Confirm:$false | Out-Null
+                }
+                Get-Volume | Where-Object FileSystemLabel -like 'FCI*' | Sort-Object DriveLetter |
+                    Select-Object DriveLetter, FileSystemLabel, @{n='Gb';e={[int]($_.Size/1GB)}} | Format-Table -AutoSize | Out-String
+                (mpclaim.exe -s -d | Out-String).Trim()
+            } -Arguments @(, $set.Luns)
         }
     }
     Cluster {
+        $sqlNodes = @($guests | Where-Object Name -like 'SQLN*' | ForEach-Object Name)
         Assert-Task SQLN1 (Invoke-GuestTask SQLN1 @'
 param($Data)
 Import-Module FailoverClusters
@@ -430,6 +483,14 @@ if (!$cluster) {
     $report = Test-Cluster -Node $Data.nodes -Include 'Inventory', 'Network', 'System Configuration', 'Storage' -ReportName C:\Lab\cluster-validation -WarningAction SilentlyContinue
     "Validation report: $($report.FullName)"
     $null = New-Cluster -Name $Data.name -Node $Data.nodes -StaticAddress $Data.ip -NoStorage -WarningAction SilentlyContinue
+} else {
+    $missing = @($Data.nodes | Where-Object { $_ -notin (Get-ClusterNode).Name })
+    if ($missing) {
+        $report = Test-Cluster -Node (@((Get-ClusterNode).Name) + $missing) -Include 'Inventory', 'Network', 'System Configuration' -ReportName C:\Lab\cluster-validation-add -WarningAction SilentlyContinue
+        "Validation report: $($report.FullName)"
+        $null = Add-ClusterNode -Name $missing -NoStorage -WarningAction SilentlyContinue
+        "Added nodes: $($missing -join ',')"
+    }
 }
 foreach ($n in Get-ClusterNetwork) {
     switch ($n.Address) {
@@ -438,15 +499,27 @@ foreach ($n in Get-ClusterNetwork) {
         '192.168.52.0' { if ($n.Name -ne 'storage-b') { $n.Name = 'storage-b' }; $n.Role = 0 }
     }
 }
-$null = Get-ClusterAvailableDisk | Add-ClusterDisk
+# Each disk set is presented to two nodes only; -All also returns disks that not every node can see.
+$avail = if ((Get-Command Get-ClusterAvailableDisk).Parameters.ContainsKey('All')) { Get-ClusterAvailableDisk -All } else { Get-ClusterAvailableDisk }
+if ($avail) { $null = $avail | Add-ClusterDisk }
+# New disks land in Available Storage; bring that group up on a node that sees all of them.
+$storage = Get-ClusterGroup -Name 'Available Storage'
+foreach ($node in $Data.nodes) {
+    if (!(Get-ClusterResource | Where-Object { $_.OwnerGroup.Name -eq 'Available Storage' -and $_.State -ne 'Online' })) { break }
+    if ($storage.OwnerNode.Name -ne $node) { $null = Move-ClusterGroup -Name 'Available Storage' -Node $node -Wait 60 -ErrorAction SilentlyContinue }
+    $null = Start-ClusterGroup -Name 'Available Storage' -Wait 60 -ErrorAction SilentlyContinue
+    $storage = Get-ClusterGroup -Name 'Available Storage'
+}
 foreach ($r in Get-ClusterResource | Where-Object ResourceType -eq 'Physical Disk') {
     $label = (Get-CimInstance -Namespace root/MSCluster -ClassName MSCluster_Resource -Filter "Name='$($r.Name)'" |
         Get-CimAssociatedInstance -ResultClassName MSCluster_Disk | Get-CimAssociatedInstance -ResultClassName MSCluster_DiskPartition).VolumeLabel
-    if (!$label) { throw "No volume label for $($r.Name)." }
+    if (!$label) { throw "No volume label for $($r.Name) (state $($r.State))." }
     if ($r.Name -ne $label) { $r.Name = $label }
 }
+Get-ClusterNode | Select-Object Name, State | Format-Table -AutoSize | Out-String
+Get-ClusterResource | Where-Object ResourceType -eq 'Physical Disk' | Select-Object Name, State, OwnerGroup, OwnerNode | Format-Table -AutoSize | Out-String
 Get-ClusterNetwork | Select-Object Name, Address, Role | Format-Table -AutoSize | Out-String
-'@ @{ name = 'SQLCLU'; nodes = @('SQLN1', 'SQLN2'); ip = "$net.40" } 40)
+'@ @{ name = 'SQLCLU'; nodes = $sqlNodes; ip = "$net.40" } 40)
         Invoke-Guest DC01 {
             param($Netbios)
             $acct = "$Netbios\SQLCLU$"
@@ -455,7 +528,7 @@ Get-ClusterNetwork | Select-Object Name, Address, Role | Format-Table -AutoSize 
         } -Arguments @($netbios)
         Assert-Task SQLN1 (Invoke-GuestTask SQLN1 @'
 param($Data)
-$null = Set-ClusterQuorum -FileShareWitness $Data.witness
+if (!(Get-ClusterResource | Where-Object ResourceType -eq 'File Share Witness')) { $null = Set-ClusterQuorum -FileShareWitness $Data.witness }
 (Get-ClusterQuorum | Select-Object Cluster, QuorumResource | Format-List | Out-String).Trim()
 Get-ClusterResource | Select-Object Name, ResourceType, State, OwnerNode | Format-Table -AutoSize | Out-String
 '@ @{ witness = '\\DC01\Witness' } 10)
@@ -464,12 +537,12 @@ Get-ClusterResource | Select-Object Name, ResourceType, State, OwnerNode | Forma
         $i = $instances | Where-Object Key -eq $Cfg.instance
         if (!$i) { throw "Unknown instance key $($Cfg.instance)." }
         $iso = Get-ChildItem "$mediaDir\$($i.Iso)" -Filter *.iso | Select-Object -First 1
-        foreach ($n in 'SQLN1', 'SQLN2') {
-            $dvd = @(Get-VMDvdDrive -VMName $n | Sort-Object ControllerLocation)[$instances.IndexOf($i)]
+        foreach ($n in $i.Nodes) {
+            $dvd = @(Get-VMDvdDrive -VMName $n | Sort-Object ControllerLocation)[$i.DvdIndex]
             if ($dvd.Path -ne $iso.FullName) { Set-VMDvdDrive -VMName $n -ControllerNumber $dvd.ControllerNumber -ControllerLocation $dvd.ControllerLocation -Path $iso.FullName }
         }
         $account = "$netbios\$($i.Account)"
-        $password = if ($i.Key -eq '22') { $Sec.sql22 } else { $Sec.sql25 }
+        $password = if ($i.Account -eq 'svc-sql22') { $Sec.sql22 } else { $Sec.sql25 }
         $body = @'
 param($Data)
 $setup = Get-Volume | Where-Object DriveType -eq 'CD-ROM' | Where-Object DriveLetter | ForEach-Object { "$($_.DriveLetter):\setup.exe" } |
@@ -483,10 +556,10 @@ if ($p.ExitCode -notin 0, 3010) {
 }
 "Setup $($Data.action) on $env:COMPUTERNAME exit $($p.ExitCode)"
 '@
-        $installed = Invoke-Guest SQLN1 { param($g) [bool](Get-ClusterGroup -Name $g -ErrorAction SilentlyContinue) } -Arguments @("SQL Server ($($i.Instance))")
+        $installed = Invoke-Guest $i.Nodes[0] { param($g) [bool](Get-ClusterGroup -Name $g -ErrorAction SilentlyContinue) } -Arguments @("SQL Server ($($i.Instance))")
         if (!$installed) {
             $arguments = @(
-                '/Q', '/ACTION=InstallFailoverCluster', '/IACCEPTSQLSERVERLICENSETERMS', '/UpdateEnabled=False', '/FEATURES=SQLENGINE'
+                '/Q', '/ACTION=InstallFailoverCluster', '/IACCEPTSQLSERVERLICENSETERMS', '/UpdateEnabled=False', '/FEATURES=SQLENGINE', '/SKIPRULES=Cluster_VerifyForErrors'
                 "/INSTANCENAME=$($i.Instance)", "/INSTANCEID=$($i.Instance)", "/FAILOVERCLUSTERNETWORKNAME=$($i.Network)"
                 "/FAILOVERCLUSTERGROUP=`"SQL Server ($($i.Instance))`"", "/FAILOVERCLUSTERIPADDRESSES=`"IPv4;$($i.Ip);datacenter;255.255.255.0`""
                 "/FAILOVERCLUSTERDISKS=`"FCI$($i.Key)-DATA`" `"FCI$($i.Key)-LOG`"", "/INSTALLSQLDATADIR=$($i.Data):\"
@@ -494,16 +567,16 @@ if ($p.ExitCode -notin 0, 3010) {
                 "/SQLSVCACCOUNT=$account", "/SQLSVCPASSWORD=$password", "/AGTSVCACCOUNT=$account", "/AGTSVCPASSWORD=$password"
                 "/SQLSYSADMINACCOUNTS=`"$netbios\Domain Admins`"", '/SECURITYMODE=SQL', "/SAPWD=$($Sec.sa)", '/SQLSVCINSTANTFILEINIT=True'
             ) -join ' '
-            Write-Output (Assert-Task SQLN1 (Invoke-GuestTask SQLN1 $body @{ major = $i.Major; action = 'InstallFailoverCluster'; arguments = $arguments } 90))
+            Write-Output (Assert-Task $i.Nodes[0] (Invoke-GuestTask $i.Nodes[0] $body @{ major = $i.Major; action = 'InstallFailoverCluster'; arguments = $arguments } 90))
         }
-        $added = Invoke-Guest SQLN2 { param($n) [bool](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -Name $n -ErrorAction SilentlyContinue) } -Arguments @($i.Instance)
+        $added = Invoke-Guest $i.Nodes[1] { param($n) [bool](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -Name $n -ErrorAction SilentlyContinue) } -Arguments @($i.Instance)
         if (!$added) {
             $arguments = @(
-                '/Q', '/ACTION=AddNode', '/IACCEPTSQLSERVERLICENSETERMS', '/UpdateEnabled=False', "/INSTANCENAME=$($i.Instance)"
+                '/Q', '/ACTION=AddNode', '/IACCEPTSQLSERVERLICENSETERMS', '/UpdateEnabled=False', '/SKIPRULES=Cluster_VerifyForErrors', "/INSTANCENAME=$($i.Instance)"
                 "/FAILOVERCLUSTERIPADDRESSES=`"IPv4;$($i.Ip);datacenter;255.255.255.0`"", '/CONFIRMIPDEPENDENCYCHANGE=0'
                 "/SQLSVCACCOUNT=$account", "/SQLSVCPASSWORD=$password", "/AGTSVCACCOUNT=$account", "/AGTSVCPASSWORD=$password"
             ) -join ' '
-            Write-Output (Assert-Task SQLN2 (Invoke-GuestTask SQLN2 $body @{ major = $i.Major; action = 'AddNode'; arguments = $arguments } 90))
+            Write-Output (Assert-Task $i.Nodes[1] (Invoke-GuestTask $i.Nodes[1] $body @{ major = $i.Major; action = 'AddNode'; arguments = $arguments } 90))
         }
         Invoke-Guest SQLN1 { param($g) Get-ClusterGroup -Name $g | Get-ClusterOwnerNode | Out-String; Get-ClusterGroup -Name $g | Get-ClusterResource | Select-Object Name, State, OwnerNode | Format-Table -AutoSize | Out-String } -Arguments @("SQL Server ($($i.Instance))")
     }
@@ -518,12 +591,15 @@ if ($p.ExitCode -notin 0, 3010) {
                 $null = Import-Certificate -FilePath $p -CertStoreLocation Cert:\LocalMachine\Root
             } -Arguments @($caCert)
         }
-        foreach ($i in $instances) {
+        foreach ($i in $instances | Where-Object { !$Cfg.instance -or $_.Key -in @($Cfg.instance -split ',') }) {
             $fqdn = "$($i.Network).$domain"
+            # AG listener names are added to the SAN so clients can validate the certificate through the listener.
+            $names = @($fqdn, $i.Network) + @($i.Alt | ForEach-Object { "$_.$domain", $_ })
             $key = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\MSSQL$($i.Major).$($i.Instance)\MSSQLServer\SuperSocketNetLib"
             $out = Assert-Task SQLN1 (Invoke-GuestTask SQLN1 @'
 param($Data)
-$existing = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$($Data.fqdn)" -and $_.NotAfter -gt (Get-Date).AddDays(30) } | Select-Object -First 1
+$existing = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.Subject -eq "CN=$($Data.fqdn)" -and $_.NotAfter -gt (Get-Date).AddDays(30) } |
+    Where-Object { $c = $_; @($Data.names | Where-Object { $_ -notin $c.DnsNameList.Unicode }).Count -eq 0 } | Select-Object -First 1
 if (!$existing) {
     $dir = 'C:\Lab\Cert'
     [void](New-Item $dir -ItemType Directory -Force)
@@ -544,9 +620,8 @@ RequestType = PKCS10
 OID=1.3.6.1.5.5.7.3.1
 [Extensions]
 2.5.29.17 = "{text}"
-_continue_ = "dns=$($Data.fqdn)&"
-_continue_ = "dns=$($Data.short)&"
-[RequestAttributes]
+$(($Data.names | ForEach-Object { "_continue_ = ""dns=$_&""
+" }) -join '')[RequestAttributes]
 CertificateTemplate = WebServer
 "@
     Set-Content "$dir\$($Data.short).inf" $inf -Encoding ASCII
@@ -557,20 +632,20 @@ CertificateTemplate = WebServer
     if ($LASTEXITCODE -ne 0) { throw "certreq -submit failed: $submit" }
     certreq.exe -accept -q "$dir\$($Data.short).cer" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "certreq -accept failed ($LASTEXITCODE)." }
-    $existing = Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq "CN=$($Data.fqdn)" | Sort-Object NotAfter -Descending | Select-Object -First 1
+    $existing = Get-ChildItem Cert:\LocalMachine\My | Where-Object Subject -eq "CN=$($Data.fqdn)" | Sort-Object NotBefore -Descending | Select-Object -First 1
 }
 $pfx = "C:\Lab\Cert\$($Data.short).pfx"
 $null = Export-PfxCertificate -Cert $existing -FilePath $pfx -Password (ConvertTo-SecureString $Data.pfxPassword -AsPlainText -Force)
 "THUMB=$($existing.Thumbprint)"
 "PFX=" + [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx)) + '#END'
 Remove-Item $pfx -Force
-'@ @{ fqdn = $fqdn; short = $i.Network; ca = "DC01.$domain\$netbios-CA"; pfxPassword = $Sec.admin } 15)
+'@ @{ fqdn = $fqdn; short = $i.Network; names = $names; ca = "DC01.$domain\$netbios-CA"; pfxPassword = $Sec.admin } 15)
             # Task output is width-wrapped, so whitespace is removed before parsing.
             $flat = $out -replace '\s', ''
             $thumb = ([regex]::Match($flat, 'THUMB=([0-9A-F]{40})')).Groups[1].Value
             $pfx = ([regex]::Match($flat, 'PFX=([A-Za-z0-9+/=]+)#END')).Groups[1].Value
             if (!$thumb -or !$pfx) { throw "Certificate for $fqdn not issued: $out" }
-            foreach ($n in 'SQLN1', 'SQLN2') {
+            foreach ($n in $i.Nodes) {
                 Invoke-Guest $n {
                     param($Pfx, $Pw, $Thumb, $Account, $Port, $Key)
                     if (!(Test-Path "Cert:\LocalMachine\My\$Thumb")) {
@@ -597,7 +672,7 @@ Remove-Item $pfx -Force
                     Get-Service SQLBrowser -ErrorAction SilentlyContinue | ForEach-Object { Set-Service $_.Name -StartupType Automatic; Start-Service $_.Name }
                 } -Arguments @($pfx, $Sec.admin, $thumb, "$netbios\$($i.Account)", $i.Port, $key)
             }
-            Invoke-Guest SQLN1 {
+            Invoke-Guest $i.Nodes[0] {
                 param($Group)
                 $g = Get-ClusterGroup -Name $Group
                 $null = Stop-ClusterGroup -InputObject $g -Wait 120
@@ -743,18 +818,301 @@ $out
             } 45))
         }
     }
+    Ag {
+        # Always On availability group AG22 whose two replicas are FCIs: SQL22\INST22 (SQLN1/SQLN2) and
+        # SQL22B\INST22B (SQLN3/SQLN4); see ag-fci.md. Steps (comma-separated, in build order):
+        # owners | hadr | endpoints | database | create | seed | listener | cdcjobs | failover:<22|22B> | status
+        $members = @($instances | Where-Object Key -in '22', '22B')
+        $db = $ag.Database
+        $guardJob = "$($ag.Name) CDC role guard"
+        $seedShare = "\\SAN01\$($ag.Seed)"
+        function Get-AgPrimary {
+            foreach ($i in $members) {
+                $r = try { Invoke-LabSql (Get-InstanceServer $i) "SELECT CONVERT(int, ISNULL(sys.fn_hadr_is_primary_replica(N'$db'), 0))" } catch { '' }
+                if ($r -match '(?m)^\s*1\s*$') { return $i }
+            }
+            throw "No primary replica found for $db."
+        }
+        function Restart-Fci($i) {
+            Invoke-Guest $i.Nodes[0] {
+                param($Group)
+                $g = Get-ClusterGroup -Name $Group
+                $null = Stop-ClusterGroup -InputObject $g -Wait 120
+                $null = Start-ClusterGroup -InputObject $g -Wait 180
+                "$Group " + (Get-ClusterGroup -Name $Group).State + ' on ' + (Get-ClusterGroup -Name $Group).OwnerNode
+            } -Arguments @("SQL Server ($($i.Instance))")
+        }
+        foreach ($step in @($Cfg.steps -split ',')) {
+            $a = $step.Trim().Split(':')
+            Write-Step "ag $step"
+            switch ($a[0]) {
+                'owners' {
+                    # Nodes joined later become possible owners of every existing resource; an FCI must only run where it is installed,
+                    # and the two FCIs of the AG must never share a node.
+                    $map = @($instances | ForEach-Object { @{ Group = "SQL Server ($($_.Instance))"; Nodes = @($_.Nodes) } })
+                    Invoke-Guest SQLN1 {
+                        param($Map)
+                        foreach ($m in $Map) {
+                            $g = Get-ClusterGroup -Name $m.Group -ErrorAction SilentlyContinue
+                            if (!$g) { "$($m.Group): not installed"; continue }
+                            foreach ($r in $g | Get-ClusterResource) { $null = Set-ClusterOwnerNode -Resource $r.Name -Owners $m.Nodes }
+                            $null = Set-ClusterOwnerNode -Group $g.Name -Owners $m.Nodes
+                            $sql = $g | Get-ClusterResource | Where-Object ResourceType -eq 'SQL Server'
+                            "$($m.Group): possible owners $((($sql | Get-ClusterOwnerNode).OwnerNodes.Name) -join ',') on $($g.OwnerNode) ($($g.State))"
+                        }
+                    } -Arguments @(, $map)
+                }
+                'hadr' {
+                    # Enabled through the SQL Server WMI provider (what Configuration Manager and Enable-SqlAlwaysOn call) on the owner node.
+                    # Writing HADR_Enabled in the registry also makes IsHadrEnabled return 1, but CREATE AVAILABILITY GROUP then fails with
+                    # error 35222 (no permission to access the WSFC cluster). $Cfg.force re-applies the setting on an enabled instance; hadr:<key> limits the step to one instance.
+                    foreach ($i in $members | Where-Object { !$a[1] -or $_.Key -eq $a[1] }) {
+                        $on = Invoke-LabSql (Get-InstanceServer $i) "SELECT CONVERT(int, SERVERPROPERTY('IsHadrEnabled'))"
+                        if ($on -match '(?m)^\s*1\s*$' -and !$Cfg.force) { "$($i.Instance): HADR already enabled"; continue }
+                        $owner = Invoke-Guest $i.Nodes[0] { param($g) (Get-ClusterGroup -Name $g).OwnerNode.Name } -Arguments @("SQL Server ($($i.Instance))")
+                        Assert-Task $owner (Invoke-GuestTask $owner @'
+param($Data)
+$ns = "root\Microsoft\SqlServer\ComputerManagement$($Data.major)"
+foreach ($v in 0, 1) {
+    $s = Get-CimInstance -Namespace $ns -ClassName HADRServiceSettings | Where-Object InstanceName -eq $Data.instance
+    if (!$s) { throw "HADRServiceSettings for $($Data.instance) not found." }
+    $r = Invoke-CimMethod -InputObject $s -MethodName ChangeHADRService -Arguments @{ HADRServiceEnabled = [uint32]$v }
+    if ($r.ReturnValue -ne 0) { throw "ChangeHADRService($v) returned $($r.ReturnValue)." }
+}
+"$($Data.instance): HADR enabled through WMI on $env:COMPUTERNAME"
+'@ @{ major = $i.Major; instance = $i.Instance } 10)
+                        Restart-Fci $i
+                        "$($i.Instance): IsHadrEnabled=" + (Invoke-LabSql (Get-InstanceServer $i) "SELECT CONVERT(int, SERVERPROPERTY('IsHadrEnabled'))")
+                    }
+                }
+                'endpoints' {
+                    foreach ($i in $members) {
+                        Invoke-LabSql (Get-InstanceServer $i) @"
+IF SUSER_ID(N'NT AUTHORITY\SYSTEM') IS NULL CREATE LOGIN [NT AUTHORITY\SYSTEM] FROM WINDOWS;
+GRANT ALTER ANY AVAILABILITY GROUP, CONNECT SQL, VIEW SERVER STATE TO [NT AUTHORITY\SYSTEM];
+IF SUSER_ID(N'$netbios\$($i.Account)') IS NULL CREATE LOGIN [$netbios\$($i.Account)] FROM WINDOWS;
+IF NOT EXISTS (SELECT 1 FROM sys.database_mirroring_endpoints)
+    EXEC (N'CREATE ENDPOINT Hadr_endpoint STATE = STARTED AS TCP (LISTENER_PORT = 5022, LISTENER_IP = ($($i.Ip)))
+          FOR DATABASE_MIRRORING (ROLE = ALL, AUTHENTICATION = WINDOWS NEGOTIATE, ENCRYPTION = REQUIRED ALGORITHM AES)');
+ALTER ENDPOINT Hadr_endpoint STATE = STARTED;
+GRANT CONNECT ON ENDPOINT::Hadr_endpoint TO [$netbios\$($i.Account)];
+IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = N'AlwaysOn_health')
+BEGIN
+    ALTER EVENT SESSION AlwaysOn_health ON SERVER WITH (STARTUP_STATE = ON);
+    IF NOT EXISTS (SELECT 1 FROM sys.dm_xe_sessions WHERE name = N'AlwaysOn_health') ALTER EVENT SESSION AlwaysOn_health ON SERVER STATE = START;
+END;
+SELECT @@SERVERNAME, e.name, e.state_desc, t.port, t.ip_address FROM sys.database_mirroring_endpoints AS e JOIN sys.tcp_endpoints AS t ON t.endpoint_id = e.endpoint_id;
+"@
+                    }
+                    foreach ($n in $members.Nodes) {
+                        Invoke-Guest $n {
+                            param($Ports)
+                            foreach ($p in $Ports) {
+                                if (!(Get-NetFirewallRule -Name "SQL-$p" -ErrorAction SilentlyContinue)) {
+                                    $null = New-NetFirewallRule -Name "SQL-$p" -DisplayName "SQL Server AG TCP $p" -Direction Inbound -Protocol TCP -LocalPort $p -Action Allow
+                                }
+                            }
+                        } -Arguments @(, @(5022, $ag.ListenerPort))
+                    }
+                }
+                'database' {
+                    $p = $members | Where-Object Key -eq '22'
+                    $s = $members | Where-Object Key -eq '22B'
+                    Invoke-LabSql (Get-InstanceServer $p) ($Cfg.files.source22 -replace 'FciMirrorLab', $db) -Minutes 20
+                    $gw = "$netbios\GW02`$"
+                    $grantsDb = @"
+USE [$db];
+IF USER_ID(@LoginName) IS NULL EXEC (N'CREATE USER ' + @Name + N' FOR LOGIN ' + @Name);
+GRANT CONNECT, SELECT TO [$($Cfg.mirrorLogin)];
+IF ISNULL(IS_ROLEMEMBER(N'OrdersCdcReaders', @LoginName), 0) <> 1 EXEC (N'ALTER ROLE OrdersCdcReaders ADD MEMBER ' + @Name);
+IF USER_ID(N'$gw') IS NULL CREATE USER [$gw] FOR LOGIN [$gw];
+IF ISNULL(IS_ROLEMEMBER(N'db_datareader', N'$gw'), 0) <> 1 ALTER ROLE db_datareader ADD MEMBER [$gw];
+IF ISNULL(IS_ROLEMEMBER(N'OrdersCdcReaders', N'$gw'), 0) <> 1 ALTER ROLE OrdersCdcReaders ADD MEMBER [$gw];
+GRANT SELECT ON SCHEMA::cdc TO [$gw];
+GRANT VIEW DATABASE STATE TO [$gw];
+"@
+                    $declare = "DECLARE @Name nvarchar(258) = QUOTENAME(@LoginName);`r`n"
+                    $sid = Invoke-LabSql (Get-InstanceServer $p) (@"
+$declare
+DECLARE @Create nvarchar(max) = N'CREATE LOGIN ' + @Name + N' WITH PASSWORD = N''' + REPLACE(@Password, N'''', N'''''') + N''', CHECK_POLICY = ON';
+IF SUSER_ID(@LoginName) IS NULL EXEC (@Create);
+IF SUSER_ID(N'$gw') IS NULL CREATE LOGIN [$gw] FROM WINDOWS;
+GRANT VIEW SERVER STATE TO [$gw];
+"@ + $grantsDb + "SELECT 'SID=' + CONVERT(varchar(200), SUSER_SID(@LoginName), 1);") @{ LoginName = $Cfg.mirrorLogin; Password = $Sec.mirror }
+                    $sidHex = ([regex]::Match(($sid -replace '\s', ''), 'SID=(0x[0-9A-F]+)')).Groups[1].Value
+                    if (!$sidHex) { throw "SID of $($Cfg.mirrorLogin) not read: $sid" }
+                    # Same SID on the secondary, so the database user that the AG replicates maps to the login there too.
+                    Invoke-LabSql (Get-InstanceServer $s) @"
+$declare
+DECLARE @Create nvarchar(max) = N'CREATE LOGIN ' + @Name + N' WITH PASSWORD = N''' + REPLACE(@Password, N'''', N'''''') + N''', SID = $sidHex, CHECK_POLICY = ON';
+IF SUSER_ID(@LoginName) IS NULL EXEC (@Create);
+IF SUSER_ID(N'$gw') IS NULL CREATE LOGIN [$gw] FROM WINDOWS;
+GRANT VIEW SERVER STATE TO [$gw];
+SELECT name, CONVERT(varchar(200), sid, 1) FROM sys.server_principals WHERE name IN (@LoginName, N'$gw');
+"@ @{ LoginName = $Cfg.mirrorLogin; Password = $Sec.mirror }
+                    Invoke-Guest SAN01 {
+                        param($Share, $Accounts)
+                        [void](New-Item "E:\$Share" -ItemType Directory -Force)
+                        if (!(Get-SmbShare -Name $Share -ErrorAction SilentlyContinue)) { $null = New-SmbShare -Name $Share -Path "E:\$Share" -FullAccess $Accounts }
+                        foreach ($a in $Accounts) { $null = icacls "E:\$Share" /grant "${a}:(OI)(CI)F" }
+                        "Share \\$env:COMPUTERNAME\$Share ready"
+                    } -Arguments @($ag.Seed, @("$netbios\svc-sql22", "$netbios\Domain Admins"))
+                }
+                'create' {
+                    $p = $members | Where-Object Key -eq '22'
+                    $replica = {
+                        param($i, $other)
+                        "N'$($i.Network)\$($i.Instance)' WITH (ENDPOINT_URL = N'TCP://$($i.Network).${domain}:5022', AVAILABILITY_MODE = SYNCHRONOUS_COMMIT, FAILOVER_MODE = MANUAL, SEEDING_MODE = MANUAL,
+        PRIMARY_ROLE (ALLOW_CONNECTIONS = ALL, READ_ONLY_ROUTING_LIST = (N'$($other.Network)\$($other.Instance)')),
+        SECONDARY_ROLE (ALLOW_CONNECTIONS = ALL, READ_ONLY_ROUTING_URL = N'TCP://$($i.Network).${domain}:$($i.Port)'))"
+                    }
+                    $s = $members | Where-Object Key -eq '22B'
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+ALTER DATABASE [$db] SET RECOVERY FULL;
+IF NOT EXISTS (SELECT 1 FROM sys.availability_groups WHERE name = N'$($ag.Name)')
+BEGIN
+    BACKUP DATABASE [$db] TO DISK = N'$seedShare\$db.bak' WITH INIT, FORMAT, COMPRESSION;
+    CREATE AVAILABILITY GROUP [$($ag.Name)] WITH (AUTOMATED_BACKUP_PREFERENCE = PRIMARY, DB_FAILOVER = ON)
+    FOR DATABASE [$db]
+    REPLICA ON
+        $(& $replica $p $s),
+        $(& $replica $s $p);
+    BACKUP LOG [$db] TO DISK = N'$seedShare\$db.trn' WITH INIT, FORMAT, COMPRESSION;
+END;
+SELECT ar.replica_server_name, ar.availability_mode_desc, ar.failover_mode_desc, ar.secondary_role_allow_connections_desc, ar.read_only_routing_url
+FROM sys.availability_replicas AS ar JOIN sys.availability_groups AS g ON g.group_id = ar.group_id WHERE g.name = N'$($ag.Name)';
+"@ -Minutes 30
+                }
+                'seed' {
+                    $p = $members | Where-Object Key -eq '22'
+                    $s = $members | Where-Object Key -eq '22B'
+                    Invoke-LabSql (Get-InstanceServer $s) @"
+IF NOT EXISTS (SELECT 1 FROM sys.availability_groups WHERE name = N'$($ag.Name)')
+    ALTER AVAILABILITY GROUP [$($ag.Name)] JOIN;
+IF DB_ID(N'$db') IS NULL
+BEGIN
+    RESTORE DATABASE [$db] FROM DISK = N'$seedShare\$db.bak' WITH NORECOVERY,
+        MOVE N'$db' TO N'$($s.Data):\Data\$db.mdf', MOVE N'${db}_log' TO N'$($s.Log):\Log\${db}_log.ldf';
+    RESTORE LOG [$db] FROM DISK = N'$seedShare\$db.trn' WITH NORECOVERY;
+END;
+IF NOT EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db') AND is_local = 1)
+    ALTER DATABASE [$db] SET HADR AVAILABILITY GROUP = [$($ag.Name)];
+"@ -Minutes 30
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+DECLARE @Deadline datetime2 = DATEADD(second, 300, SYSUTCDATETIME());
+WHILE EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db') AND synchronization_state_desc <> N'SYNCHRONIZED')
+      OR (SELECT COUNT(*) FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db')) < 2
+BEGIN
+    IF SYSUTCDATETIME() > @Deadline THROW 51010, 'The secondary did not reach SYNCHRONIZED in 300 s.', 1;
+    WAITFOR DELAY '00:00:02';
+END;
+SELECT ar.replica_server_name, drs.synchronization_state_desc, drs.synchronization_health_desc
+FROM sys.dm_hadr_database_replica_states AS drs JOIN sys.availability_replicas AS ar ON ar.replica_id = drs.replica_id
+WHERE drs.database_id = DB_ID(N'$db');
+"@ -Minutes 10
+                }
+                'listener' {
+                    $p = Get-AgPrimary
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+IF NOT EXISTS (SELECT 1 FROM sys.availability_group_listeners WHERE dns_name = N'$($ag.Listener)')
+    ALTER AVAILABILITY GROUP [$($ag.Name)] ADD LISTENER N'$($ag.Listener)' (WITH IP ((N'$($ag.ListenerIp)', N'255.255.255.0')), PORT = $($ag.ListenerPort));
+SELECT l.dns_name, l.port, ip.ip_address, ip.state_desc FROM sys.availability_group_listeners AS l
+JOIN sys.availability_group_listener_ip_addresses AS ip ON ip.listener_id = l.listener_id;
+"@
+                }
+                'cdcjobs' {
+                    # CDC capture and cleanup are SQL Agent jobs in msdb, which the AG does not replicate. sp_cdc_add_job needs a
+                    # writable database, so it runs on each replica while that replica is primary; the guard job runs on both.
+                    $p = Get-AgPrimary
+                    Invoke-LabSql (Get-InstanceServer $p) @"
+IF OBJECT_ID(N'msdb.dbo.cdc_jobs') IS NULL
+    EXEC sys.sp_cdc_add_job @job_type = N'capture', @pollinginterval = 1;
+GO
+IF NOT EXISTS (SELECT 1 FROM msdb.dbo.cdc_jobs WHERE database_id = DB_ID() AND job_type = N'capture')
+    EXEC sys.sp_cdc_add_job @job_type = N'capture', @pollinginterval = 1;
+ELSE IF (SELECT pollinginterval FROM msdb.dbo.cdc_jobs WHERE database_id = DB_ID() AND job_type = N'capture') <> 1
+    EXEC sys.sp_cdc_change_job @job_type = N'capture', @pollinginterval = 1;
+IF NOT EXISTS (SELECT 1 FROM msdb.dbo.cdc_jobs WHERE database_id = DB_ID() AND job_type = N'cleanup')
+    EXEC sys.sp_cdc_add_job @job_type = N'cleanup';
+"@ -Database $db
+                    $guard = @"
+DECLARE @Db sysname = N'$db';
+DECLARE @Capture uniqueidentifier = (SELECT job_id FROM msdb.dbo.sysjobs WHERE name = N'cdc.' + @Db + N'_capture');
+DECLARE @Cleanup uniqueidentifier = (SELECT job_id FROM msdb.dbo.sysjobs WHERE name = N'cdc.' + @Db + N'_cleanup');
+IF @Capture IS NULL RETURN;
+DECLARE @Primary tinyint = ISNULL(sys.fn_hadr_is_primary_replica(@Db), 0);
+DECLARE @Running bit = CASE WHEN EXISTS (SELECT 1 FROM msdb.dbo.sysjobactivity
+    WHERE session_id = (SELECT MAX(session_id) FROM msdb.dbo.syssessions) AND job_id = @Capture
+      AND start_execution_date IS NOT NULL AND stop_execution_date IS NULL) THEN 1 ELSE 0 END;
+IF (SELECT enabled FROM msdb.dbo.sysjobs WHERE job_id = @Capture) <> @Primary
+    EXEC msdb.dbo.sp_update_job @job_id = @Capture, @enabled = @Primary;
+IF @Cleanup IS NOT NULL AND (SELECT enabled FROM msdb.dbo.sysjobs WHERE job_id = @Cleanup) <> @Primary
+    EXEC msdb.dbo.sp_update_job @job_id = @Cleanup, @enabled = @Primary;
+IF @Primary = 1 AND @Running = 0 EXEC msdb.dbo.sp_start_job @job_id = @Capture;
+IF @Primary = 0 AND @Running = 1 EXEC msdb.dbo.sp_stop_job @job_id = @Capture;
+"@
+                    foreach ($i in $members) {
+                        Invoke-LabSql (Get-InstanceServer $i) @'
+IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @Job) EXEC msdb.dbo.sp_delete_job @job_name = @Job;
+DECLARE @Owner sysname = SUSER_SNAME(0x01);
+EXEC msdb.dbo.sp_add_job @job_name = @Job, @owner_login_name = @Owner,
+    @description = N'Keeps the CDC capture and cleanup jobs active only on the primary replica.';
+EXEC msdb.dbo.sp_add_jobstep @job_name = @Job, @step_name = N'Align CDC jobs with the replica role',
+    @subsystem = N'TSQL', @database_name = N'master', @command = @Command;
+EXEC msdb.dbo.sp_add_jobschedule @job_name = @Job, @name = N'Every 10 seconds', @freq_type = 4, @freq_interval = 1,
+    @freq_subday_type = 2, @freq_subday_interval = 10;
+EXEC msdb.dbo.sp_add_jobserver @job_name = @Job;
+SELECT @@SERVERNAME, name, enabled FROM msdb.dbo.sysjobs WHERE name LIKE N'cdc.%' OR name = @Job;
+'@ @{ Job = $guardJob; Command = $guard }
+                    }
+                }
+                'failover' {
+                    $t = $members | Where-Object Key -eq $a[1]
+                    if (!$t) { throw "Unknown failover target $($a[1])." }
+                    Invoke-LabSql (Get-InstanceServer $t) @"
+IF ISNULL(sys.fn_hadr_is_primary_replica(N'$db'), 0) = 0 ALTER AVAILABILITY GROUP [$($ag.Name)] FAILOVER;
+DECLARE @Deadline datetime2 = DATEADD(second, 300, SYSUTCDATETIME());
+WHILE (SELECT COUNT(*) FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db') AND synchronization_state_desc = N'SYNCHRONIZED') < 2
+BEGIN
+    IF SYSUTCDATETIME() > @Deadline THROW 51011, 'Replicas did not resynchronize in 300 s.', 1;
+    WAITFOR DELAY '00:00:01';
+END;
+SELECT @@SERVERNAME AS NewPrimary, SYSUTCDATETIME() AS SynchronizedAtUtc;
+"@ -Minutes 10
+                }
+                'status' {
+                    foreach ($i in $members) {
+                        try {
+                            Invoke-LabSql (Get-InstanceServer $i) @"
+SELECT @@SERVERNAME, CONVERT(sysname, SERVERPROPERTY('ComputerNamePhysicalNetBIOS')), ars.role_desc, drs.synchronization_state_desc,
+       drs.log_send_queue_size, drs.redo_queue_size, drs.last_commit_time,
+       (SELECT CONCAT(name, '=', enabled) + ' ' FROM msdb.dbo.sysjobs WHERE name LIKE N'cdc.$db%' OR name = N'$guardJob' FOR XML PATH(''))
+FROM sys.dm_hadr_availability_replica_states AS ars
+LEFT JOIN sys.dm_hadr_database_replica_states AS drs ON drs.replica_id = ars.replica_id AND drs.is_local = 1
+WHERE ars.is_local = 1;
+"@
+                        } catch { "$($i.Instance): $($_.Exception.Message)" }
+                    }
+                }
+                default { throw "Unknown ag step $step" }
+            }
+        }
+    }
     Workload {
         # Synthetic transactions from DC01 through the FCI network names; see NestedWorkload.ps1.
-        $servers = foreach ($k in @($Cfg.instance -split ',')) { $i = $instances | Where-Object Key -eq $k; "$($i.Network).$domain,$($i.Port)" }
-        Assert-Task DC01 (Invoke-GuestTask DC01 $Cfg.files.NestedWorkload @{ servers = @($servers); seconds = [int]$Cfg.seconds; rate = [double]$Cfg.rate } ([int]($Cfg.seconds / 60) + 20))
+        # $Cfg.server (comma list, for example the AG listener) and $Cfg.database override the FCI defaults.
+        $servers = if ($Cfg.server) { @($Cfg.server -split ';') } else { foreach ($k in @($Cfg.instance -split ',')) { Get-InstanceServer ($instances | Where-Object Key -eq $k) } }
+        $database = if ($Cfg.database) { $Cfg.database } else { 'FciMirrorLab' }
+        Assert-Task DC01 (Invoke-GuestTask DC01 $Cfg.files.NestedWorkload @{ servers = @($servers); seconds = [int]$Cfg.seconds; rate = [double]$Cfg.rate; database = $database } ([int]($Cfg.seconds / 60) + 20))
     }
     Parity {
         # Source aggregates through each network name, comparable with the Fabric side of Watch-FciNativeMirror.ps1.
-        $servers = foreach ($k in @($Cfg.instance -split ',')) { $i = $instances | Where-Object Key -eq $k; "$($i.Network).$domain,$($i.Port)" }
+        $servers = if ($Cfg.server) { @($Cfg.server -split ';') } else { foreach ($k in @($Cfg.instance -split ',')) { Get-InstanceServer ($instances | Where-Object Key -eq $k) } }
+        $database = if ($Cfg.database) { $Cfg.database } else { 'FciMirrorLab' }
         Assert-Task DC01 (Invoke-GuestTask DC01 @'
 param($Data)
 foreach ($s in @($Data.servers)) {
-    $c = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$s;Database=FciMirrorLab;Integrated Security=True;Encrypt=True")
+    $c = [System.Data.SqlClient.SqlConnection]::new("Server=tcp:$s;Database=$($Data.database);Integrated Security=True;Encrypt=True;ApplicationIntent=$($Data.intent)")
     try {
         $c.Open(); $cmd = $c.CreateCommand(); $cmd.CommandTimeout = 300
         $cmd.CommandText = "SELECT CONVERT(sysname, SERVERPROPERTY('ComputerNamePhysicalNetBIOS')), (SELECT COUNT(*) FROM dbo.Orders), (SELECT SUM(CONVERT(bigint, OrderId)) FROM dbo.Orders), (SELECT SUM(Amount) FROM dbo.Orders), (SELECT COUNT(*) FROM dbo.LoadEvents), (SELECT MAX(EventId) FROM dbo.LoadEvents)"
@@ -762,27 +1120,29 @@ foreach ($s in @($Data.servers)) {
         "$s node=$($r[0]) Orders=$($r[1]);OrderIdSum=$($r[2]);AmountSum=$($r[3]);LoadEvents=$($r[4]);MaxEventId=$($r[5])"
     } finally { $c.Dispose() }
 }
-'@ @{ servers = @($servers) } 15)
+'@ @{ servers = @($servers); database = $database; intent = $(if ($Cfg.intent) { $Cfg.intent } else { 'ReadWrite' }) } 15)
     }
     Fault {
         # Fault injection from the Hyper-V host while the workload runs. Steps (comma-separated):
-        # wait:<s> | move:<node> | crash:<s> (power off the owner of SQL22) | nicoff:<s> (owner's datacenter NIC)
+        # wait:<s> | move:<node> | crash:<s> (power off the owner of the target FCI, $Cfg.target, default 22) | nicoff:<s> (owner's datacenter NIC)
+        # move:<node> moves every FCI role whose possible owners include that node.
         # storageoff:<a|b>:<s> (owner's storage NIC) | sanreset:<s> (power off the iSCSI target) | gwstop:<vm[+vm]>:<s>
-        $groups = 'SQL Server (INST22)', 'SQL Server (INST25)'
+        $groups = @($instances | ForEach-Object { "SQL Server ($($_.Instance))" })
+        $target = $instances | Where-Object Key -eq $(if ($Cfg.target) { [string]$Cfg.target } else { '22' })
         function Get-Owners {
-            foreach ($n in 'SQLN1', 'SQLN2') {
+            foreach ($n in $guests.Name -like 'SQLN*') {
                 if ((Get-VM $n).State -ne 'Running') { continue }
-                try { return (Invoke-Guest $n { param($g) Get-ClusterGroup -Name $g | ForEach-Object { "$($_.Name -replace 'SQL Server \((.+)\)','$1')=$($_.OwnerNode)/$($_.State)" } } -Arguments @(, $groups)) -join ' ' } catch { }
+                try { return (Invoke-Guest $n { param($g) Get-ClusterGroup -Name $g -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name -replace 'SQL Server \((.+)\)','$1')=$($_.OwnerNode)/$($_.State)" } } -Arguments @(, $groups)) -join ' ' } catch { }
             }
             'owners=unknown'
         }
-        function Get-Owner22 { if ((Get-Owners) -match 'INST22=(SQLN\d)') { $Matches[1] } else { throw 'INST22 owner unknown' } }
+        function Get-Owner22 { if ((Get-Owners) -match "(?<![\w])$($target.Instance)=(SQLN\d)") { $Matches[1] } else { throw "$($target.Instance) owner unknown" } }
         Write-Step "start $(Get-Owners)"
         foreach ($step in @($Cfg.steps -split ',')) {
             $a = $step.Trim().Split(':')
             switch ($a[0]) {
                 'wait' { Start-Sleep -Seconds ([int]$a[1]) }
-                'move' { Invoke-Guest $a[1] { param($g, $n) foreach ($x in $g) { Move-ClusterGroup -Name $x -Node $n | Out-Null } } -Arguments @($groups, $a[1]) }
+                'move' { Invoke-Guest $a[1] { param($g, $n) foreach ($x in $g) { $cg = Get-ClusterGroup -Name $x -ErrorAction SilentlyContinue; $sql = $cg | Get-ClusterResource | Where-Object ResourceType -eq 'SQL Server'; if ($sql -and $n -in ($sql | Get-ClusterOwnerNode).OwnerNodes.Name) { Move-ClusterGroup -Name $x -Node $n | Out-Null } } } -Arguments @($groups, $a[1]) }
                 'crash' { $o = Get-Owner22; Write-Step "power off $o"; Stop-VM $o -TurnOff -Force; Start-Sleep ([int]$a[1]); Start-VM $o; Write-Step "power on $o" }
                 'nicoff' { $o = Get-Owner22; Write-Step "disconnect $o datacenter"; Disconnect-VMNetworkAdapter -VMName $o -Name datacenter; Start-Sleep ([int]$a[1]); Connect-VMNetworkAdapter -VMName $o -Name datacenter -SwitchName datacenter; Write-Step "reconnect $o datacenter" }
                 'storageoff' { $o = Get-Owner22; $s = "storage-$($a[1])"; Write-Step "disconnect $o $s"; Disconnect-VMNetworkAdapter -VMName $o -Name $s; Start-Sleep ([int]$a[2]); Connect-VMNetworkAdapter -VMName $o -Name $s -SwitchName $s; Write-Step "reconnect $o $s" }
