@@ -143,7 +143,7 @@ A connection that already serves a Data Factory pipeline can still fail for mirr
 | Create the mirror on one table and start it | `Starting` for about 80 s, then `Stopped` with `AuthenticationError`: "Caller is not authorized to initiate the requested action. Sysadmin privileges are required." (SQL error 22902) |
 | An admin enables CDC on the database and the table (`sys.sp_cdc_enable_db`, `sys.sp_cdc_enable_table` with `@role_name = NULL`); same login; start again | `Running`, table `Replicating`, all rows replicated |
 
-The connection test checks the network path and the login, not the mirroring permissions. On SQL Server 2016–2022, mirroring enables CDC itself when the login is `sysadmin`; otherwise CDC must already be enabled on the database and on each table, and `SELECT` on the database is then enough, as the [mirroring tutorial](https://learn.microsoft.com/fabric/mirroring/sql-server-tutorial) states.
+The connection test checks the network path and the login, not the mirroring permissions. On SQL Server 2016–2022, mirroring enables CDC itself when the login is `sysadmin`; otherwise CDC must already be enabled on the database and on each table, and `SELECT` on the database is then enough, as the [mirroring tutorial](https://learn.microsoft.com/fabric/mirroring/sql-server-tutorial) states. [Error 22902 when mirroring starts](../../docs/mirroring-cdc-permissions.md) explains the cause and the fix step by step.
 
 **Portal wizard.** The same conditions were then run through the portal (New item > Mirrored SQL Server > SQL Server database), with the connection created beforehand in `Manage connections and gateways`.
 

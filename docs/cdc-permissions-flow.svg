@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="790" viewBox="0 0 1440 790" role="img" aria-labelledby="title description">
+  <title id="title">Why mirroring from SQL Server 2016-2022 stops at start with error 22902</title>
+  <desc id="description">The portal wizard tests the connection, lists the tables and creates the mirrored database with any login that can read the data. Only when replication starts does the mirroring engine need CDC. If CDC is already enabled on the database and on each selected table, replication starts with CONNECT and SELECT. Otherwise Fabric runs sys.sp_cdc_enable_db, which succeeds only for a sysadmin login; any other login gets error 22902 and the mirror stops. The fix is a DBA enabling CDC, then starting replication again.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#32647b" /></marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#2f8a4a" /></marker>
+    <marker id="arrow-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#c2413b" /></marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 28px; font-weight: 700 }
+      .section { font-size: 16px; font-weight: 700 }
+      .card-title { font-size: 15px; font-weight: 700 }
+      .label { font-size: 11.5px; font-weight: 700; fill: #3584bb; letter-spacing: 0.6px }
+      .detail { font-size: 13px; fill: #426073 }
+      .code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; fill: #102a3a }
+      .badge { font-size: 12px; font-weight: 700; fill: #fff }
+      .yes { font-size: 12.5px; font-weight: 700; fill: #2f8a4a }
+      .no { font-size: 12.5px; font-weight: 700; fill: #c2413b }
+      .ok-title { font-size: 15px; font-weight: 700; fill: #1d6b34 }
+      .err-title { font-size: 15px; font-weight: 700; fill: #a02f2a }
+      .link { fill: none; stroke: #32647b; stroke-width: 2; marker-end: url(#arrow) }
+      .link-yes { fill: none; stroke: #2f8a4a; stroke-width: 2; marker-end: url(#arrow-green) }
+      .link-no { fill: none; stroke: #c2413b; stroke-width: 2; marker-end: url(#arrow-red) }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1440" height="790" rx="22" fill="#fff" />
+  <text class="title" x="30" y="50">The wizard passes with a read-only login; replication then needs CDC or sysadmin</text>
+  <text class="detail" x="32" y="77">SQL Server 2016–2022 through a data gateway: permissions for CDC are checked only when replication starts</text>
+  <g id="wizard">
+    <rect x="30" y="105" width="315" height="150" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
+    <g id="step1-icon" transform="translate(44 119)"><svg width="30" height="30" id="step1-icon-b79eeb39-09f1-4c54-bd21-130815ed2057" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="step1-icon-a17deb66-d035-4524-a926-2e2e90ae2385" x1="9" y1="13.14" x2="9" y2="0.39" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0078d4" /><stop offset="0.82" stop-color="#5ea0ef" /></linearGradient></defs><path d="M18,9.15a4.05,4.05,0,0,0-3.51-3.89A5.1,5.1,0,0,0,9.24.39a5.23,5.23,0,0,0-5,3.4A4.84,4.84,0,0,0,0,8.44a4.89,4.89,0,0,0,5.07,4.7,3.17,3.17,0,0,0,.44,0h8.21a.78.78,0,0,0,.22,0A4.09,4.09,0,0,0,18,9.15Z" fill="url(#step1-icon-a17deb66-d035-4524-a926-2e2e90ae2385)" /><path d="M9.47,8.32a4.74,4.74,0,1,0-4.73,4.82H9.47V8.32Z" fill="#50e6ff" /><path d="M11.8,15.34,9.55,17.58a.1.1,0,0,1-.16,0L7.15,15.34a.12.12,0,0,1,.08-.2H8.55A.11.11,0,0,0,8.66,15v-2.9A.11.11,0,0,1,8.78,12h1.39a.11.11,0,0,1,.11.11V15a.11.11,0,0,0,.12.11h1.32A.12.12,0,0,1,11.8,15.34Z" fill="#0078d4" /><path d="M7.15,9.82,9.36,7.61a.17.17,0,0,1,.23,0L11.8,9.82a.11.11,0,0,1-.08.19H10.4a.12.12,0,0,0-.12.12v3H8.66v-3A.12.12,0,0,0,8.55,10H7.23A.11.11,0,0,1,7.15,9.82Z" fill="#fff" /></svg></g>
+    <text class="label" x="84" y="131">STEP 1</text>
+    <text class="card-title" x="84" y="150">Connection</text>
+    <text class="detail" x="46" y="183">The gateway reaches the instance;</text>
+    <text class="detail" x="46" y="202">the test checks network path and login</text>
+    <rect x="46" y="218" width="150" height="24" rx="12" fill="#2f8a4a" />
+    <text class="badge" x="53" y="235">Passes with any login</text>
+    <path class="link" d="M349 180.0H381" />
+    <rect x="385" y="105" width="315" height="150" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
+    <g id="step2-icon" transform="translate(399 119)"><svg width="30" height="30" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="step2-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce" x1="9" y1="9.628" x2="9" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0078d4" /><stop offset="0.82" stop-color="#5ea0ef" /></linearGradient><linearGradient id="step2-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695" x1="9" y1="13.343" x2="9" y2="9.628" gradientUnits="userSpaceOnUse"><stop offset="0.151" stop-color="#ccc" /><stop offset="1" stop-color="#707070" /></linearGradient></defs><g id="step2-icon-a6736b46-5abc-4b60-9819-eb5a3df3404e"><path d="M17.549,15.194c-.16.7-1.035,1.391-2.617,1.929a21.594,21.594,0,0,1-12.125.017C1.35,16.626.564,15.97.441,15.3c-.022-.118,0-1.966,0-1.966l17.136-.16S17.569,15.109,17.549,15.194Z" fill="#5ea0ef" /><ellipse cx="9.001" cy="13.294" rx="8.576" ry="2.965" transform="translate(-0.133 0.091) rotate(-0.575)" fill="#50e6ff" /><rect x="1.779" width="14.442" height="9.628" rx="0.481" fill="url(#step2-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce)" /><path d="M11.9,12.54c-1.428-.224-1.484-1.251-1.484-2.912H7.58c0,1.661-.048,2.688-1.476,2.912a.8.8,0,0,0-.714.8h7.22A.8.8,0,0,0,11.9,12.54Z" fill="url(#step2-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695)" /><path d="M12.2,5.545V2.557H11.34V6.206h2.172V5.545ZM5.9,4.068A1.757,1.757,0,0,1,5.449,3.8a.389.389,0,0,1-.111-.292.312.312,0,0,1,.137-.267.593.593,0,0,1,.369-.094A1.426,1.426,0,0,1,6.7,3.4V2.642A2.4,2.4,0,0,0,5.844,2.5a1.492,1.492,0,0,0-.97.3.963.963,0,0,0-.361.79,1.187,1.187,0,0,0,.756,1.065,2.117,2.117,0,0,1,.541.317.351.351,0,0,1,.137.284.342.342,0,0,1-.137.275.662.662,0,0,1-.361.111,1.449,1.449,0,0,1-.961-.378V6.12a1.942,1.942,0,0,0,.944.206,1.715,1.715,0,0,0,1.039-.335.96.96,0,0,0,.378-.807.858.858,0,0,0-.223-.618A2.175,2.175,0,0,0,5.9,4.068Zm4.585,1.408a2.058,2.058,0,0,0,.292-1.116,2.1,2.1,0,0,0-.223-.971,1.6,1.6,0,0,0-.618-.661A1.775,1.775,0,0,0,9.073,2.5a1.913,1.913,0,0,0-.953.241,1.627,1.627,0,0,0-.653.687A2.124,2.124,0,0,0,7.2,4.437a2.092,2.092,0,0,0,.206.927,1.639,1.639,0,0,0,.61.653,1.773,1.773,0,0,0,.858.258l.756.858H10.7l-1.039-1A1.525,1.525,0,0,0,10.481,5.476Zm-.858-.223a.808.808,0,0,1-.67.309.79.79,0,0,1-.67-.318,1.328,1.328,0,0,1-.258-.858,1.353,1.353,0,0,1,.258-.859.857.857,0,0,1,.687-.318.771.771,0,0,1,.661.318,1.417,1.417,0,0,1,.241.859,1.288,1.288,0,0,1-.215.867Z" fill="#fff" /></g></svg></g>
+    <text class="label" x="439" y="131">STEP 2</text>
+    <text class="card-title" x="439" y="150">Choose data</text>
+    <text class="detail" x="401" y="183">The wizard lists schemas and tables;</text>
+    <text class="detail" x="401" y="202">SELECT on the database is enough</text>
+    <rect x="401" y="218" width="56" height="24" rx="12" fill="#2f8a4a" />
+    <text class="badge" x="408" y="235">Passes</text>
+    <path class="link" d="M704 180.0H736" />
+    <rect x="740" y="105" width="315" height="150" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1" />
+    <g id="step3-icon" transform="translate(754 119)"><svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" fill="currentColor" viewBox="0 0 48 48"><path fill="url(#step3-icon-i49f2a9-a)" d="M5 10a5 5 0 0 1 5-5h28a5 5 0 0 1 5 5v28a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" /><path fill="url(#step3-icon-i49f2a9-b)" fill-opacity=".2" d="M5 10a5 5 0 0 1 5-5h28a5 5 0 0 1 5 5v28a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" /><path fill="url(#step3-icon-i49f2a9-c)" fill-rule="evenodd" d="M38 6H10a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h28a4 4 0 0 0 4-4V10a4 4 0 0 0-4-4M10 5a5 5 0 0 0-5 5v28a5 5 0 0 0 5 5h28a5 5 0 0 0 5-5V10a5 5 0 0 0-5-5z" clip-rule="evenodd" /><path fill="url(#step3-icon-i49f2a9-d)" d="M32.367 15.155c.378.377.629.824.633 1.332v.013" /><path fill="url(#step3-icon-i49f2a9-e)" d="M33 16.513c-.005.59-.342 1.099-.826 1.509-.489.414-1.17.767-1.973 1.054C28.593 19.652 26.4 20 24 20s-4.593-.348-6.201-.924c-.803-.288-1.484-.64-1.973-1.054-.487-.413-.826-.926-.826-1.522l.003-.101v-.01c.04-.549.366-1.024.823-1.411.489-.414 1.17-.767 1.973-1.054C19.407 13.348 21.6 13 24 13s4.593.348 6.201.924c.803.287 1.484.64 1.973 1.054q.101.085.193.177" /><path fill="url(#step3-icon-i49f2a9-f)" d="M32.82 18.785q.09-.077.18-.161v12.48h-.002c-.024.623-.342 1.173-.813 1.631-.488.475-1.17.88-1.973 1.21-1.607.659-3.796 1.055-6.196 1.055s-4.597-.396-6.212-1.056c-.806-.329-1.492-.733-1.983-1.208-.47-.453-.79-.999-.819-1.616H15V18.624q.09.084.18.161c.614.52 1.416.922 2.282 1.232 1.742.625 4.054.983 6.538.983s4.796-.358 6.538-.983c.866-.31 1.668-.712 2.282-1.232" /><path fill="url(#step3-icon-i49f2a9-g)" d="M38 35.761a.85.85 0 0 0-1.403-.645l-4.654 3.989a.85.85 0 0 0-.086 1.205l4.654 5.318c.516.591 1.49.225 1.49-.56v-9.307Z" /><path fill="url(#step3-icon-i49f2a9-h)" d="M39 35.761a.85.85 0 0 1 1.403-.645l4.654 3.989a.85.85 0 0 1 .086 1.205l-4.654 5.318c-.516.591-1.49.225-1.49-.56z" /><path fill="#F5F5F5" fill-rule="evenodd" d="m35.946 34.356-4.653 3.99a1.85 1.85 0 0 0-.189 2.622l4.654 5.319c.783.894 2.046.781 2.742.054.696.727 1.96.84 2.742-.054l4.654-5.319a1.85 1.85 0 0 0-.188-2.623l-4.654-3.989c-.81-.694-1.92-.53-2.554.135-.634-.666-1.743-.83-2.554-.135m-4.003 4.749 4.654-3.99a.85.85 0 0 1 1.403.646v9.333c-.021.767-.978 1.118-1.49.534l-4.653-5.318a.85.85 0 0 1 .086-1.205m8.46-3.99a.85.85 0 0 0-1.403.646v9.333c.021.767.978 1.118 1.49.534l4.653-5.318a.85.85 0 0 0-.086-1.205z" clip-rule="evenodd" /><defs><linearGradient id="step3-icon-i49f2a9-a" x1="15.556" x2="20.362" y1="5" y2="43.455" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" /><stop offset="1" stop-color="#EBEBEB" /></linearGradient><linearGradient id="step3-icon-i49f2a9-c" x1="17.271" x2="22.387" y1="5" y2="43.373" gradientUnits="userSpaceOnUse"><stop stop-color="#BBB" /><stop offset="1" stop-color="#888" /></linearGradient><linearGradient id="step3-icon-i49f2a9-d" x1="15" x2="36.564" y1="13" y2="30.644" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="step3-icon-i49f2a9-e" x1="15" x2="36.564" y1="13" y2="30.644" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="step3-icon-i49f2a9-f" x1="15" x2="36.564" y1="13" y2="30.644" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="step3-icon-i49f2a9-g" x1="31.646" x2="42.398" y1="34.909" y2="48.294" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><linearGradient id="step3-icon-i49f2a9-h" x1="31.647" x2="42.398" y1="34.909" y2="48.294" gradientUnits="userSpaceOnUse"><stop stop-color="#008EE6" /><stop offset="1" stop-color="#006094" /></linearGradient><radialGradient id="step3-icon-i49f2a9-b" cx="0" cy="0" r="1" gradientTransform="rotate(56.31 -5.347 23.46)scale(36.1557 31.2886)" gradientUnits="userSpaceOnUse"><stop offset=".177" stop-color="#fff" /><stop offset="1" stop-color="#B8B8B8" /></radialGradient></defs></svg></g>
+    <text class="label" x="794" y="131">STEP 3</text>
+    <text class="card-title" x="794" y="150">Create mirrored database</text>
+    <text class="detail" x="756" y="183">The item is created in the workspace</text>
+    <text class="detail" x="756" y="202">and receives its ArtifactId</text>
+    <rect x="756" y="218" width="56" height="24" rx="12" fill="#2f8a4a" />
+    <text class="badge" x="763" y="235">Passes</text>
+    <path class="link" d="M1059 180.0H1091" />
+    <rect x="1095" y="105" width="315" height="150" rx="10" fill="#fff6e3" stroke="#e0a53a" stroke-width="2" />
+    <g id="step4-icon" transform="translate(1109 119)"><svg width="30" height="30" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="step4-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce" x1="9" y1="9.628" x2="9" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0078d4" /><stop offset="0.82" stop-color="#5ea0ef" /></linearGradient><linearGradient id="step4-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695" x1="9" y1="13.343" x2="9" y2="9.628" gradientUnits="userSpaceOnUse"><stop offset="0.151" stop-color="#ccc" /><stop offset="1" stop-color="#707070" /></linearGradient></defs><g id="step4-icon-a6736b46-5abc-4b60-9819-eb5a3df3404e"><path d="M17.549,15.194c-.16.7-1.035,1.391-2.617,1.929a21.594,21.594,0,0,1-12.125.017C1.35,16.626.564,15.97.441,15.3c-.022-.118,0-1.966,0-1.966l17.136-.16S17.569,15.109,17.549,15.194Z" fill="#5ea0ef" /><ellipse cx="9.001" cy="13.294" rx="8.576" ry="2.965" transform="translate(-0.133 0.091) rotate(-0.575)" fill="#50e6ff" /><rect x="1.779" width="14.442" height="9.628" rx="0.481" fill="url(#step4-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce)" /><path d="M11.9,12.54c-1.428-.224-1.484-1.251-1.484-2.912H7.58c0,1.661-.048,2.688-1.476,2.912a.8.8,0,0,0-.714.8h7.22A.8.8,0,0,0,11.9,12.54Z" fill="url(#step4-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695)" /><path d="M12.2,5.545V2.557H11.34V6.206h2.172V5.545ZM5.9,4.068A1.757,1.757,0,0,1,5.449,3.8a.389.389,0,0,1-.111-.292.312.312,0,0,1,.137-.267.593.593,0,0,1,.369-.094A1.426,1.426,0,0,1,6.7,3.4V2.642A2.4,2.4,0,0,0,5.844,2.5a1.492,1.492,0,0,0-.97.3.963.963,0,0,0-.361.79,1.187,1.187,0,0,0,.756,1.065,2.117,2.117,0,0,1,.541.317.351.351,0,0,1,.137.284.342.342,0,0,1-.137.275.662.662,0,0,1-.361.111,1.449,1.449,0,0,1-.961-.378V6.12a1.942,1.942,0,0,0,.944.206,1.715,1.715,0,0,0,1.039-.335.96.96,0,0,0,.378-.807.858.858,0,0,0-.223-.618A2.175,2.175,0,0,0,5.9,4.068Zm4.585,1.408a2.058,2.058,0,0,0,.292-1.116,2.1,2.1,0,0,0-.223-.971,1.6,1.6,0,0,0-.618-.661A1.775,1.775,0,0,0,9.073,2.5a1.913,1.913,0,0,0-.953.241,1.627,1.627,0,0,0-.653.687A2.124,2.124,0,0,0,7.2,4.437a2.092,2.092,0,0,0,.206.927,1.639,1.639,0,0,0,.61.653,1.773,1.773,0,0,0,.858.258l.756.858H10.7l-1.039-1A1.525,1.525,0,0,0,10.481,5.476Zm-.858-.223a.808.808,0,0,1-.67.309.79.79,0,0,1-.67-.318,1.328,1.328,0,0,1-.258-.858,1.353,1.353,0,0,1,.258-.859.857.857,0,0,1,.687-.318.771.771,0,0,1,.661.318,1.417,1.417,0,0,1,.241.859,1.288,1.288,0,0,1-.215.867Z" fill="#fff" /></g></svg></g>
+    <text class="label" x="1149" y="131">STEP 4</text>
+    <text class="card-title" x="1149" y="150">Start replication</text>
+    <text class="detail" x="1111" y="183">The mirroring engine reads changes</text>
+    <text class="detail" x="1111" y="202">from CDC on each selected table</text>
+    <rect x="1111" y="218" width="169" height="24" rx="12" fill="#c98a17" />
+    <text class="badge" x="1118" y="235">Permissions checked here</text>
+  </g>
+  <g id="decisions">
+    <path class="link" d="M1252.5 257V285H205V326" />
+    <rect x="30" y="330" width="350" height="96" rx="10" fill="#ffffff" stroke="#32647b" stroke-width="1.5" stroke-dasharray="6 4" />
+    <text class="label" x="46" y="354">CHECK</text>
+    <text class="card-title" x="46" y="377">Is CDC already enabled on the</text>
+    <text class="card-title" x="46" y="397">database and on every selected table?</text>
+    <rect x="450" y="330" width="380" height="96" rx="10" fill="#eef7ff" stroke="#91b9d5" stroke-width="1.5" />
+    <text class="label" x="466" y="354">FABRIC TRIES TO ENABLE CDC</text>
+    <text class="code" x="466" y="379">EXEC sys.sp_cdc_enable_db;</text>
+    <text class="code" x="466" y="399">EXEC sys.sp_cdc_enable_table ...;</text>
+    <text class="detail" x="466" y="418">sp_cdc_enable_db requires sysadmin</text>
+    <path class="link-no" d="M384 378.0H446" />
+    <text class="no" x="396" y="370.0">No</text>
+    <rect x="900" y="330" width="250" height="96" rx="10" fill="#ffffff" stroke="#32647b" stroke-width="1.5" stroke-dasharray="6 4" />
+    <text class="label" x="916" y="354">CHECK</text>
+    <text class="card-title" x="916" y="377">Is the Fabric login</text>
+    <text class="card-title" x="916" y="397">a member of sysadmin?</text>
+    <path class="link" d="M834 378.0H896" />
+    <rect x="1220" y="330" width="190" height="96" rx="10" fill="#fdecea" stroke="#d9534f" stroke-width="1.5" />
+    <text class="err-title" x="1236" y="358">Error 22902</text>
+    <text class="detail" x="1236" y="380">AuthenticationError:</text>
+    <text class="detail" x="1236" y="399">Sysadmin privileges</text>
+    <text class="detail" x="1236" y="418">are required</text>
+    <path class="link-no" d="M1154 378.0H1216" />
+    <text class="no" x="1166" y="370.0">No</text>
+  </g>
+  <g id="outcomes">
+    <rect x="30" y="480" width="350" height="96" rx="10" fill="#e9f6ec" stroke="#5aa469" stroke-width="1.5" />
+    <text class="ok-title" x="46" y="508">Replication starts</text>
+    <text class="detail" x="46" y="530">The login needs only CONNECT SQL on the</text>
+    <text class="detail" x="46" y="549">instance, CONNECT and SELECT on the database</text>
+    <path class="link-yes" d="M205 428V476" />
+    <text class="yes" x="214" y="458">Yes</text>
+    <rect x="900" y="480" width="250" height="96" rx="10" fill="#e9f6ec" stroke="#5aa469" stroke-width="1.5" />
+    <text class="ok-title" x="916" y="508">CDC enabled, replication starts</text>
+    <text class="detail" x="916" y="530">sysadmin can be removed once</text>
+    <text class="detail" x="916" y="549">the tables show Replicating</text>
+    <path class="link-yes" d="M1025 428V476" />
+    <text class="yes" x="1034" y="458">Yes</text>
+    <rect x="1220" y="480" width="190" height="96" rx="10" fill="#fdecea" stroke="#d9534f" stroke-width="1.5" />
+    <text class="err-title" x="1236" y="508">Mirror stops</text>
+    <text class="detail" x="1236" y="530">Status Stopped; the item</text>
+    <text class="detail" x="1236" y="549">stays in the workspace</text>
+    <path class="link-no" d="M1315 428V476" />
+  </g>
+  <g id="fix">
+    <rect x="30" y="620" width="1380" height="140" rx="14" fill="#f4f8fb" stroke="#3584bb" stroke-width="2" />
+    <text class="section" x="50" y="652">Fix: a DBA enables CDC once, then replication is started again on the same item</text>
+    <text class="code" x="50" y="684">USE &lt;database&gt;;  EXEC sys.sp_cdc_enable_db;</text>
+    <text class="code" x="50" y="708">EXEC sys.sp_cdc_enable_table @source_schema = N&#x27;dbo&#x27;, @source_name = N&#x27;&lt;table&gt;&#x27;, @role_name = NULL;</text>
+    <text class="detail" x="830" y="684">Mirrored database &gt; Start replication</text>
+    <text class="detail" x="830" y="708">(or Stop replication, then Start replication)</text>
+    <text class="detail" x="50" y="738">The next start takes the Yes path of the first check. Repeat for tables added later and after schema changes.</text>
+    <path class="link-no" d="M1315 578V616" />
+  </g>
+</svg>

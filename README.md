@@ -58,7 +58,7 @@ Fabric Open Mirroring accepts change files from any publisher, so it is supporte
 
 The [manual setup guides](docs/manual-setup/README.md) rebuild the infrastructure and databases of each lab step by step with Azure CLI, with a diagram that grows at every step: [standalone](docs/manual-setup/standalone.md), [FCI](docs/manual-setup/fci.md), [AG](docs/manual-setup/ag.md), [stress](docs/manual-setup/stress.md) and [nested](docs/manual-setup/nested.md).
 
-The [topology comparison](docs/mirroring-topologies.md) summarizes the standalone, FCI, AG and nested topologies side by side, and [AG and FCI compared](docs/ag-vs-fci.md) explains how the two high-availability designs differ for CDC and mirroring.
+The [topology comparison](docs/mirroring-topologies.md) summarizes the standalone, FCI, AG and nested topologies side by side, and [AG and FCI compared](docs/ag-vs-fci.md) explains how the two high-availability designs differ for CDC and mirroring. [Error 22902 when mirroring starts](docs/mirroring-cdc-permissions.md) explains why a login that passes the wizard can stop the mirror on SQL Server 2016–2022, and how to enable CDC without giving Fabric `sysadmin`.
 
 ## Lab architectures
 
