@@ -25,7 +25,7 @@ After a crash the pending record is replayed first: if the final file exists wit
 
 **Failures.** Transient errors (SQL connection loss, FCI failover, HTTP errors, network outages) are retried with exponential backoff and equal jitter, capped at `max_backoff_s`. Conditions that need an operator stop only the affected table and are written to `status.json`: DDL recorded in `cdc.ddl_history`, a CDC retention gap, changed captured columns, a conflicting file in the landing zone. The process exits with code 3 when every table has stopped.
 
-**Capture job health.** Every 30 s the main loop reads `sys.dm_cdc_log_scan_sessions` on the lock connection. When the last log scan, empty scans included, is older than `capture_alert_s`, or its latency exceeds it, the publisher logs `capture.stalled` once and reports `capture.healthy = false`; it logs `capture.recovered` when scans resume. Starting the capture job requires `db_owner`, so the publisher only reports it.
+**Capture job health.** Every 30 s the main loop reads `sys.dm_cdc_log_scan_sessions` on the lock connection. When the last log scan, empty scans included, is older than `capture_alert_s`, or its latency exceeds it, the publisher logs `capture.stalled` once and reports `capture.healthy = false`; it logs `capture.recovered` when scans resume. Starting the capture job requires `db_owner`, so the publisher only reports it. On a readable AG secondary the capture job runs on the primary and no local scan sessions exist; with VIEW SERVER STATE the publisher then measures how far the newest `cdc.lsn_time_mapping` entry trails the last redone commit and reports it as `cdc_lag_s` with `role = secondary`.
 
 **Mirror watch.** Every `mirror_watch_s` the main loop reads `getMirroringStatus` and `getTablesMirroringStatus` of the mirrored database through the Fabric REST API, with the same identity and the `https://api.fabric.microsoft.com` audience. For each table it compares the oldest publish that Fabric has not synced with `lastSyncDateTime`:
 
@@ -82,8 +82,9 @@ Copy [publisher.toml.example](publisher.toml.example) to `publisher.toml`. Relat
 | `source.authentication` | `windows` | `windows` (process identity) or `sql` with `source.user` and the password in `PUBLISHER_SQL_PASSWORD` |
 | `source.encrypt`, `source.trust_server_certificate` | `true`, `false` | TLS settings for ODBC Driver 18 |
 | `source.multi_subnet_failover` | `true` | Parallel connection attempts to every IP of the name |
+| `source.application_intent` | `ReadWrite` | `ReadOnly` lets an AG listener route the session to a readable secondary |
 | `target.landing_zone` | | Landing zone URL of the Open Mirroring item; `PUBLISHER_LANDING_ZONE` overrides it |
-| `target.auth` | `msi` | `msi` (managed identity, optional `client_id`), `cli` (Azure CLI login) or `env` (`ONELAKE_ACCESS_TOKEN`, and `FABRIC_ACCESS_TOKEN` for the mirror watch) |
+| `target.auth` | `msi` | `msi` (Azure VM managed identity, optional `client_id`), `arc` (Azure Arc-enabled server identity through the local HIMDS endpoint; the process must run as SYSTEM or an administrator), `cli` (Azure CLI login) or `env` (`ONELAKE_ACCESS_TOKEN`, and `FABRIC_ACCESS_TOKEN` for the mirror watch) |
 | `target.fabric_api` | `https://api.fabric.microsoft.com/v1` | Fabric REST API base used by the mirror watch |
 | `publisher.tables` | `["*"]` | `schema.table` names, or `*` for every CDC-enabled table |
 | `publisher.batch_window_ms` | `2000` | Pause after a published batch |

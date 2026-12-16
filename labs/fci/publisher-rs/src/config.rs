@@ -35,6 +35,9 @@ pub struct Source {
     /// Full ODBC connection string; overrides every other connection field when set.
     #[serde(default)]
     pub connection_string: Option<String>,
+    /// ReadOnly routes an AG listener connection to a readable secondary through the read-only routing list.
+    #[serde(default = "default_intent")]
+    pub application_intent: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -102,6 +105,7 @@ impl Default for Publisher {
 fn yes() -> bool { true }
 fn default_driver() -> String { "ODBC Driver 18 for SQL Server".into() }
 fn default_auth() -> String { "windows".into() }
+fn default_intent() -> String { "ReadWrite".into() }
 fn default_login_timeout() -> u32 { 15 }
 fn default_query_timeout() -> usize { 120 }
 fn default_target_auth() -> String { "msi".into() }
@@ -156,8 +160,11 @@ impl Config {
         if self.source.authentication == "sql" && self.source.user.is_none() {
             bail!("source.user is required for SQL authentication");
         }
-        if !matches!(self.target.auth.as_str(), "msi" | "cli" | "env") {
-            bail!("target.auth must be msi, cli or env");
+        if !matches!(self.target.auth.as_str(), "msi" | "arc" | "cli" | "env") {
+            bail!("target.auth must be msi, arc, cli or env");
+        }
+        if !matches!(self.source.application_intent.as_str(), "ReadWrite" | "ReadOnly") {
+            bail!("source.application_intent must be ReadWrite or ReadOnly");
         }
         if !matches!(p.insert_marker.as_str(), "auto" | "upsert") {
             bail!("publisher.insert_marker must be auto or upsert");
@@ -187,8 +194,8 @@ impl Config {
         }
         let yn = |b: bool| if b { "Yes" } else { "No" };
         let mut cs = format!(
-            "Driver={{{}}};Server={};Database={};Encrypt={};TrustServerCertificate={};MultiSubnetFailover={};APP=cdc-publisher;",
-            s.driver, s.server, s.database, yn(s.encrypt), yn(s.trust_server_certificate), yn(s.multi_subnet_failover)
+            "Driver={{{}}};Server={};Database={};Encrypt={};TrustServerCertificate={};MultiSubnetFailover={};ApplicationIntent={};APP=cdc-publisher;",
+            s.driver, s.server, s.database, yn(s.encrypt), yn(s.trust_server_certificate), yn(s.multi_subnet_failover), s.application_intent
         );
         if s.authentication == "windows" {
             cs.push_str("Trusted_Connection=Yes;");
@@ -222,6 +229,7 @@ mod tests {
         assert!(cfg.selects("dbo", "orders"));
         assert!(!cfg.selects("dbo", "LoadEvents"));
         assert!(cfg.connection_string().unwrap().contains("MultiSubnetFailover=Yes"));
+        assert!(cfg.connection_string().unwrap().contains("ApplicationIntent=ReadWrite"));
     }
 
     #[test]
