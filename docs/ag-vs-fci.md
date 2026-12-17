@@ -26,7 +26,7 @@ An **AG** groups user databases that a primary replica ships, as log records, to
 | Disaster recovery | Needs storage replication or a separate technology across sites | Asynchronous replicas or distributed AGs in another region |
 | Editions | Standard: two nodes. Enterprise: more nodes | Standard: Basic AG, two replicas, one database per AG. Enterprise: up to nine replicas, five synchronous |
 
-The two designs combine: an FCI can host an AG replica, which adds a second copy of the data to an FCI-based deployment. The [AG of two FCIs](../labs/nested/ag-fci.md) lab mirrors such a group from the primary and from the secondary.
+The two designs combine: an FCI can host an AG replica, which adds a second copy of the data to an FCI-based deployment. The [AG of two FCIs](../labs/nested/ag-fci.md) lab mirrors such a group from the primary and from the secondary; [native mirroring from an AG secondary](native-mirroring-from-ag-secondary.md) gives the setup and the path of a change in that case.
 
 ## Failover
 

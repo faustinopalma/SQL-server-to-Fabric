@@ -10,6 +10,8 @@ Three paths ran side by side on the same database:
 
 ![AG22 with two FCI replicas on a four-node cluster, the AGL22 listener, the gateway cluster, the CDC publisher and three Fabric items](../../docs/ag-fci-nested.svg)
 
+The setup of path 2, its obstacles and the internal path of a change from the primary to Fabric, with the time of each hop, are in [native mirroring from an AG secondary](../../docs/native-mirroring-from-ag-secondary.md).
+
 ## Topology
 
 | Component | Configuration |
@@ -152,10 +154,17 @@ Latency p50 by window (before the move, the 3 minutes from the move, after):
 
 Mirror 2 replicated from `SQL22B` as a secondary for the whole run; during the move its maximum latency rose to 143 s and it caught up without intervention.
 
+### Change path, per hop, and a `READ_ONLY` secondary
+
+After a cold stop of the host, both native mirrors came back `Running` with `lastSyncDateTime` frozen and no error; `stopMirroring` followed by `startMirroring` resumed them. A probe on DC01 then committed single changes and timed, with one stopwatch, when each became visible: commit p50 7–8 ms, row readable on `SQL22B` p50 55–180 ms, CDC row on the primary p50 0.8 s, CDC row on `SQL22B` 1.05–1.25 s. `sys.dm_cdc_log_scan_sessions` listed scans on the primary only. In the run that followed (1,500 changes at 5 per second) the mirror reading the secondary had p50 56 s, p95 81 s, max 96 s, and the mirror through the listener p50 42 s, p95 74 s, max 88 s, both with exact parity.
+
+With the workload running, `SQL22B` was switched to `SECONDARY_ROLE (ALLOW_CONNECTIONS = READ_ONLY)`. A connection without `ApplicationIntent=ReadOnly` gets error 978, and the gateway connection has no such setting: mirror 2 stopped delivering while its status stayed `Running` and its tables `Replicating` with no error. Ten minutes later the option was set back to `ALL` and the mirror caught up by itself in about 3 minutes, with exact parity.
+
+[Native mirroring from an AG secondary](../../docs/native-mirroring-from-ag-secondary.md) describes each hop and the statements the replicator runs, captured with Extended Events.
 ## Findings
 
 - **CDC from a secondary FCI works with both native mirroring and the publisher.** The change tables on the secondary are a replica of those on the primary, so the source of the changes is still the capture job on the primary; reading on the secondary moves only the read load.
-- **Monitor freshness, not status.** A mirror pointed at a secondary whose database fails keeps the status `Running` and `Replicating` and delivers nothing. After the reseed, mirror 2 stayed silent until the next AG failover; in the failback run it followed the secondary normally, including through a move of the secondary FCI. Compare the latest change visible in Fabric with the source, for example a heartbeat row.
+- **Monitor freshness, not status.** A mirror pointed at a secondary whose database fails, or that allows only read-intent connections, keeps the status `Running` and `Replicating` and delivers nothing; so did both mirrors after a cold stop of the host, until `stopMirroring` and `startMirroring`. After the reseed, mirror 2 stayed silent until the next AG failover; in the failback run it followed the secondary normally, including through a move of the secondary FCI. Compare the latest change visible in Fabric with the source, for example a heartbeat row.
 - **A failed synchronous secondary stops CDC on the primary.** With the secondary copy `NOT SYNCHRONIZING`, capture on the primary stopped for about 10 minutes, and every path stopped with it. Remove a failed synchronous replica from the AG, or switch it to asynchronous commit, until it is reseeded. A secondary that comes back within a minute, as in move D, causes no measurable delay.
 - **Read-only routing falls back to the primary.** While the secondary database was unusable, and during move D, the publisher's read-only session landed on the primary and kept publishing. After an AG failover a session that survives the role change stays on the new primary. In both cases the publisher returns to a secondary only when it reconnects.
 - **The publisher's single-writer lock works on a secondary.** `sp_getapplock` with a session owner is allowed on a readable secondary, and the lock moved with the session on every reconnect.

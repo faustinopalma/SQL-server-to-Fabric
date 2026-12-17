@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="640" viewBox="0 0 1440 640" role="img" aria-labelledby="title description">
+  <title id="title">How a committed change reaches Fabric when the mirror reads the AG secondary</title>
+  <desc id="description">Six hops: the commit is hardened on both replicas; redo makes the row readable on the secondary; the capture job on the primary writes the change rows; those rows reach the secondary through the same log stream; the gateway reads the net changes from the secondary; Fabric merges them into Delta tables in OneLake. A ribbon at the bottom gives the measured time of each hop after the commit.</desc>
+  <defs>
+    <marker id="a-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#32647b" /></marker>
+    <marker id="a-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L9 4.5 0 9Z" fill="#c2410c" /></marker>
+    <marker id="a-purple" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#7b5ea7" /></marker>
+    <marker id="a-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#2f7d4f" /></marker>
+    <marker id="a-grey" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#7a8b99" /></marker>
+    <marker id="a-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#b42318" /></marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 25px; font-weight: 700 }
+      .sub { font-size: 13.5px; fill: #426073 }
+      .section { font-size: 16px; font-weight: 700 }
+      .h { font-size: 14.5px; font-weight: 700 }
+      .d { font-size: 13px; fill: #36566b }
+      .s { font-size: 11.5px; fill: #4d6a7d }
+      .cap { font-size: 12.5px; font-weight: 600; fill: #32647b }
+      .capo { font-size: 12.5px; font-weight: 600; fill: #b2410c }
+      .capp { font-size: 12.5px; font-weight: 600; fill: #6a4c96 }
+      .capr { font-size: 12.5px; font-weight: 600; fill: #b42318 }
+      .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; fill: #1f3442 }
+      .monos { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; fill: #1f3442 }
+      .badge { font-size: 12px; font-weight: 700; fill: #fff }
+      .big { font-size: 22px; font-weight: 700; fill: #b2410c }
+      .l-blue { fill: none; stroke: #32647b; stroke-width: 2; marker-end: url(#a-blue) }
+      .l-orange { fill: none; stroke: #c2410c; stroke-width: 3; marker-end: url(#a-orange) }
+      .l-orange-d { fill: none; stroke: #c2410c; stroke-width: 2.5; stroke-dasharray: 7 5; marker-end: url(#a-orange) }
+      .l-purple { fill: none; stroke: #7b5ea7; stroke-width: 2; marker-end: url(#a-purple) }
+      .l-green { fill: none; stroke: #2f7d4f; stroke-width: 2; marker-end: url(#a-green) }
+      .l-grey { fill: none; stroke: #7a8b99; stroke-width: 1.5; stroke-dasharray: 4 4; marker-end: url(#a-grey) }
+      .l-red { fill: none; stroke: #b42318; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#a-red) }
+      .life { stroke: #9db3c2; stroke-width: 1.5; stroke-dasharray: 5 5 }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1440" height="640" rx="22" fill="#fff" />
+<text class="title" x="36" y="46" text-anchor="start">The journey of one change: primary, secondary, gateway, Fabric</text>
+<text class="sub" x="38" y="72" text-anchor="start">Capture runs only on the primary. The secondary receives the user change and, about a second later, the CDC rows that describe it, both through the AG log stream.</text>
+<rect x="30" y="170" width="170" height="120" rx="10" fill="#f5f7f9" stroke="#aab7c2" stroke-width="1.5" />
+<g id="f10-dc01-icon" transform="translate(40 179)"><svg width="30" height="30" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 75.376 103.105"><defs><linearGradient id="f10-dc01-icon-A" x1="83.839" y1="200.393" x2="83.47" y2="127.295" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0677fc"/><stop offset="1" stop-color="#8fcafe"/></linearGradient><linearGradient id="f10-dc01-icon-B" x1="111.266" y1="206.304" x2="111.48" y2="118.372" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#05239a"/><stop offset="1" stop-color="#91bcf8"/></linearGradient><linearGradient id="f10-dc01-icon-C" x1="103.082" y1="136.89" x2="103.194" y2="107.624" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a8defe"/><stop offset="1" stop-color="#12a7fc"/></linearGradient><linearGradient id="f10-dc01-icon-D" x1="121.962" y1="172.115" x2="121.734" y2="136.412" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fecb45"/><stop offset="1" stop-color="#fe6706"/></linearGradient></defs><g transform="translate(-72.583 -105.738)"><path d="M129.52 187.468l-36.963 19.668V137.21l36.963-19.938z" fill="url(#f10-dc01-icon-B)"/><path d="M92.557 207.136L74.083 196.93V127.1l18.474 10.11" fill="url(#f10-dc01-icon-A)"/><path d="M129.52 117.272L92.557 137.21 74.083 127.1l36.848-19.663z" fill="url(#f10-dc01-icon-C)"/><path d="M79.355 150.83v1.322l6.63 3.638v-1.322zm0 6.673v1.322l6.63 3.638v-1.322z" dominant-baseline="auto" fill="#fff"/><path d="M92.557 137.21l36.963-19.938zm0 69.926V137.21L74.083 127.1m18.474 80.036L74.083 196.93V127.1l36.848-19.663 18.59 9.836v70.196z" fill="none" stroke="#fff" stroke-width="3"/><path d="M121.732 129.287l-26.21 46.484h52.436z" dominant-baseline="auto" fill="#fff"/><path d="M121.734 136.412l20.232 35.86h-40.45z" dominant-baseline="auto" fill="url(#f10-dc01-icon-D)"/></g></svg></g>
+<text class="h" x="78" y="199" text-anchor="start">Application</text>
+<text class="d" x="42" y="226" text-anchor="start">Writes through the</text>
+<text class="d" x="42" y="244" text-anchor="start">listener AGL22,</text>
+<text class="d" x="42" y="262" text-anchor="start">ReadWrite intent</text>
+<rect x="230" y="100" width="340" height="370" rx="14" fill="#eef7ff" stroke="#7fb0d3" stroke-width="2" />
+<g id="f10-fci22-icon" transform="translate(242 110)"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="f10-fci22-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce" x1="9" y1="9.628" x2="9" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0078d4" /><stop offset="0.82" stop-color="#5ea0ef" /></linearGradient><linearGradient id="f10-fci22-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695" x1="9" y1="13.343" x2="9" y2="9.628" gradientUnits="userSpaceOnUse"><stop offset="0.151" stop-color="#ccc" /><stop offset="1" stop-color="#707070" /></linearGradient></defs><g id="f10-fci22-icon-a6736b46-5abc-4b60-9819-eb5a3df3404e"><path d="M17.549,15.194c-.16.7-1.035,1.391-2.617,1.929a21.594,21.594,0,0,1-12.125.017C1.35,16.626.564,15.97.441,15.3c-.022-.118,0-1.966,0-1.966l17.136-.16S17.569,15.109,17.549,15.194Z" fill="#5ea0ef" /><ellipse cx="9.001" cy="13.294" rx="8.576" ry="2.965" transform="translate(-0.133 0.091) rotate(-0.575)" fill="#50e6ff" /><rect x="1.779" width="14.442" height="9.628" rx="0.481" fill="url(#f10-fci22-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce)" /><path d="M11.9,12.54c-1.428-.224-1.484-1.251-1.484-2.912H7.58c0,1.661-.048,2.688-1.476,2.912a.8.8,0,0,0-.714.8h7.22A.8.8,0,0,0,11.9,12.54Z" fill="url(#f10-fci22-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695)" /><path d="M12.2,5.545V2.557H11.34V6.206h2.172V5.545ZM5.9,4.068A1.757,1.757,0,0,1,5.449,3.8a.389.389,0,0,1-.111-.292.312.312,0,0,1,.137-.267.593.593,0,0,1,.369-.094A1.426,1.426,0,0,1,6.7,3.4V2.642A2.4,2.4,0,0,0,5.844,2.5a1.492,1.492,0,0,0-.97.3.963.963,0,0,0-.361.79,1.187,1.187,0,0,0,.756,1.065,2.117,2.117,0,0,1,.541.317.351.351,0,0,1,.137.284.342.342,0,0,1-.137.275.662.662,0,0,1-.361.111,1.449,1.449,0,0,1-.961-.378V6.12a1.942,1.942,0,0,0,.944.206,1.715,1.715,0,0,0,1.039-.335.96.96,0,0,0,.378-.807.858.858,0,0,0-.223-.618A2.175,2.175,0,0,0,5.9,4.068Zm4.585,1.408a2.058,2.058,0,0,0,.292-1.116,2.1,2.1,0,0,0-.223-.971,1.6,1.6,0,0,0-.618-.661A1.775,1.775,0,0,0,9.073,2.5a1.913,1.913,0,0,0-.953.241,1.627,1.627,0,0,0-.653.687A2.124,2.124,0,0,0,7.2,4.437a2.092,2.092,0,0,0,.206.927,1.639,1.639,0,0,0,.61.653,1.773,1.773,0,0,0,.858.258l.756.858H10.7l-1.039-1A1.525,1.525,0,0,0,10.481,5.476Zm-.858-.223a.808.808,0,0,1-.67.309.79.79,0,0,1-.67-.318,1.328,1.328,0,0,1-.258-.858,1.353,1.353,0,0,1,.258-.859.857.857,0,0,1,.687-.318.771.771,0,0,1,.661.318,1.417,1.417,0,0,1,.241.859,1.288,1.288,0,0,1-.215.867Z" fill="#fff" /></g></svg></g>
+<text class="h" x="282" y="126" text-anchor="start">Primary replica</text>
+<text class="s" x="282" y="144" text-anchor="start">FCI SQL22\INST22 on SQLN1, SQLN2</text>
+<rect x="250" y="162" width="300" height="62" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="262" y="186" text-anchor="start">Transaction log</text>
+<text class="d" x="262" y="208" text-anchor="start">user changes and CDC writes, in LSN order</text>
+<rect x="250" y="240" width="140" height="66" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="262" y="264" text-anchor="start">dbo.Orders</text>
+<text class="d" x="262" y="286" text-anchor="start">data pages</text>
+<rect x="410" y="240" width="140" height="66" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="422" y="264" text-anchor="start">Capture job</text>
+<text class="d" x="422" y="286" text-anchor="start">SQL Agent, enabled</text>
+<rect x="250" y="322" width="300" height="66" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="262" y="346" text-anchor="start">Change tables</text>
+<text class="d" x="262" y="368" text-anchor="start">cdc.dbo_Orders_CT, cdc.lsn_time_mapping</text>
+<text class="s" x="250" y="412" text-anchor="start">msdb: capture and cleanup jobs, role guard</text>
+<text class="s" x="250" y="429" text-anchor="start">CDC enabled here, with net changes</text>
+<rect x="650" y="100" width="340" height="370" rx="14" fill="#fff8ec" stroke="#d9a85a" stroke-width="2" />
+<g id="f11-fci22-icon" transform="translate(662 110)"><svg width="32" height="32" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="f11-fci22-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce" x1="9" y1="9.628" x2="9" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0078d4" /><stop offset="0.82" stop-color="#5ea0ef" /></linearGradient><linearGradient id="f11-fci22-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695" x1="9" y1="13.343" x2="9" y2="9.628" gradientUnits="userSpaceOnUse"><stop offset="0.151" stop-color="#ccc" /><stop offset="1" stop-color="#707070" /></linearGradient></defs><g id="f11-fci22-icon-a6736b46-5abc-4b60-9819-eb5a3df3404e"><path d="M17.549,15.194c-.16.7-1.035,1.391-2.617,1.929a21.594,21.594,0,0,1-12.125.017C1.35,16.626.564,15.97.441,15.3c-.022-.118,0-1.966,0-1.966l17.136-.16S17.569,15.109,17.549,15.194Z" fill="#5ea0ef" /><ellipse cx="9.001" cy="13.294" rx="8.576" ry="2.965" transform="translate(-0.133 0.091) rotate(-0.575)" fill="#50e6ff" /><rect x="1.779" width="14.442" height="9.628" rx="0.481" fill="url(#f11-fci22-icon-b1b473ab-063e-4611-aebb-1ce4d7f5f1ce)" /><path d="M11.9,12.54c-1.428-.224-1.484-1.251-1.484-2.912H7.58c0,1.661-.048,2.688-1.476,2.912a.8.8,0,0,0-.714.8h7.22A.8.8,0,0,0,11.9,12.54Z" fill="url(#f11-fci22-icon-bbdffaf8-c9ae-4d97-81e3-4fd37bdb0695)" /><path d="M12.2,5.545V2.557H11.34V6.206h2.172V5.545ZM5.9,4.068A1.757,1.757,0,0,1,5.449,3.8a.389.389,0,0,1-.111-.292.312.312,0,0,1,.137-.267.593.593,0,0,1,.369-.094A1.426,1.426,0,0,1,6.7,3.4V2.642A2.4,2.4,0,0,0,5.844,2.5a1.492,1.492,0,0,0-.97.3.963.963,0,0,0-.361.79,1.187,1.187,0,0,0,.756,1.065,2.117,2.117,0,0,1,.541.317.351.351,0,0,1,.137.284.342.342,0,0,1-.137.275.662.662,0,0,1-.361.111,1.449,1.449,0,0,1-.961-.378V6.12a1.942,1.942,0,0,0,.944.206,1.715,1.715,0,0,0,1.039-.335.96.96,0,0,0,.378-.807.858.858,0,0,0-.223-.618A2.175,2.175,0,0,0,5.9,4.068Zm4.585,1.408a2.058,2.058,0,0,0,.292-1.116,2.1,2.1,0,0,0-.223-.971,1.6,1.6,0,0,0-.618-.661A1.775,1.775,0,0,0,9.073,2.5a1.913,1.913,0,0,0-.953.241,1.627,1.627,0,0,0-.653.687A2.124,2.124,0,0,0,7.2,4.437a2.092,2.092,0,0,0,.206.927,1.639,1.639,0,0,0,.61.653,1.773,1.773,0,0,0,.858.258l.756.858H10.7l-1.039-1A1.525,1.525,0,0,0,10.481,5.476Zm-.858-.223a.808.808,0,0,1-.67.309.79.79,0,0,1-.67-.318,1.328,1.328,0,0,1-.258-.858,1.353,1.353,0,0,1,.258-.859.857.857,0,0,1,.687-.318.771.771,0,0,1,.661.318,1.417,1.417,0,0,1,.241.859,1.288,1.288,0,0,1-.215.867Z" fill="#fff" /></g></svg></g>
+<text class="h" x="702" y="126" text-anchor="start">Readable secondary replica</text>
+<text class="s" x="702" y="144" text-anchor="start">FCI SQL22B\INST22B on SQLN3, SQLN4</text>
+<rect x="670" y="162" width="300" height="62" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="682" y="186" text-anchor="start">Transaction log</text>
+<text class="d" x="682" y="208" text-anchor="start">hardened copy, same LSNs as the primary</text>
+<rect x="670" y="240" width="140" height="66" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="682" y="264" text-anchor="start">dbo.Orders</text>
+<text class="d" x="682" y="286" text-anchor="start">redone pages</text>
+<rect x="830" y="240" width="140" height="66" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="842" y="264" text-anchor="start">Redo thread</text>
+<text class="d" x="842" y="286" text-anchor="start">applies the log</text>
+<rect x="670" y="322" width="300" height="66" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="682" y="346" text-anchor="start">Change tables</text>
+<text class="d" x="682" y="368" text-anchor="start">redone copy, read-only database</text>
+<text class="s" x="670" y="412" text-anchor="start">msdb: capture job disabled by the guard</text>
+<text class="s" x="670" y="429" text-anchor="start">ALLOW_CONNECTIONS = ALL</text>
+<rect x="1030" y="170" width="170" height="160" rx="10" fill="#f4effa" stroke="#b9a5d6" stroke-width="1.5" />
+<g id="f10-gw-icon" transform="translate(1040 179)"><svg width="30" height="30" id="f10-gw-icon-b79eeb39-09f1-4c54-bd21-130815ed2057" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18"><defs><linearGradient id="f10-gw-icon-a17deb66-d035-4524-a926-2e2e90ae2385" x1="9" y1="13.14" x2="9" y2="0.39" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0078d4" /><stop offset="0.82" stop-color="#5ea0ef" /></linearGradient></defs><path d="M18,9.15a4.05,4.05,0,0,0-3.51-3.89A5.1,5.1,0,0,0,9.24.39a5.23,5.23,0,0,0-5,3.4A4.84,4.84,0,0,0,0,8.44a4.89,4.89,0,0,0,5.07,4.7,3.17,3.17,0,0,0,.44,0h8.21a.78.78,0,0,0,.22,0A4.09,4.09,0,0,0,18,9.15Z" fill="url(#f10-gw-icon-a17deb66-d035-4524-a926-2e2e90ae2385)" /><path d="M9.47,8.32a4.74,4.74,0,1,0-4.73,4.82H9.47V8.32Z" fill="#50e6ff" /><path d="M11.8,15.34,9.55,17.58a.1.1,0,0,1-.16,0L7.15,15.34a.12.12,0,0,1,.08-.2H8.55A.11.11,0,0,0,8.66,15v-2.9A.11.11,0,0,1,8.78,12h1.39a.11.11,0,0,1,.11.11V15a.11.11,0,0,0,.12.11h1.32A.12.12,0,0,1,11.8,15.34Z" fill="#0078d4" /><path d="M7.15,9.82,9.36,7.61a.17.17,0,0,1,.23,0L11.8,9.82a.11.11,0,0,1-.08.19H10.4a.12.12,0,0,0-.12.12v3H8.66v-3A.12.12,0,0,0,8.55,10H7.23A.11.11,0,0,1,7.15,9.82Z" fill="#fff" /></svg></g>
+<text class="h" x="1078" y="199" text-anchor="start">Gateway</text>
+<text class="d" x="1042" y="226" text-anchor="start">GW01, GW02</text>
+<text class="d" x="1042" y="244" text-anchor="start">Replicator queries</text>
+<text class="d" x="1042" y="262" text-anchor="start">the secondary about</text>
+<text class="d" x="1042" y="280" text-anchor="start">every 30 s per table</text>
+<rect x="1230" y="100" width="180" height="370" rx="14" fill="#f1faf4" stroke="#6db585" stroke-width="2" />
+<g id="f10-nested-fabric-icon" transform="translate(1242 110)"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 48 48"><path fill="url(#f10-nested-fabric-icon-i7fa1c1-a)" fill-rule="evenodd" d="m5.64 31.6-.586 2.144c-.218.685-.524 1.693-.689 2.59a5.63 5.63 0 0 0 4.638 7.588c.792.114 1.688.108 2.692-.04l4.613-.636a2.92 2.92 0 0 0 2.421-2.127l3.175-11.662L5.64 31.599Z" clip-rule="evenodd" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-b)" d="M10.14 32.152c-4.863.753-5.861 4.423-5.861 4.423l4.656-17.11 24.333-3.292-3.318 12.052a1.71 1.71 0 0 1-1.388 1.244l-.136.022-18.423 2.684z" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-c)" fill-opacity=".8" d="M10.14 32.152c-4.863.753-5.861 4.423-5.861 4.423l4.656-17.11 24.333-3.292-3.318 12.052a1.71 1.71 0 0 1-1.388 1.244l-.136.022-18.423 2.684z" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-d)" d="m12.899 21.235 26.938-3.98a1.6 1.6 0 0 0 1.323-1.17l2.78-10.06a1.595 1.595 0 0 0-1.74-2.012L16.498 7.81a7.19 7.19 0 0 0-5.777 5.193L7.013 26.438c.744-2.717 1.202-4.355 5.886-5.203" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-e)" d="m12.899 21.235 26.938-3.98a1.6 1.6 0 0 0 1.323-1.17l2.78-10.06a1.595 1.595 0 0 0-1.74-2.012L16.498 7.81a7.19 7.19 0 0 0-5.777 5.193L7.013 26.438c.744-2.717 1.202-4.355 5.886-5.203" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-f)" fill-opacity=".4" d="m12.899 21.235 26.938-3.98a1.6 1.6 0 0 0 1.323-1.17l2.78-10.06a1.595 1.595 0 0 0-1.74-2.012L16.498 7.81a7.19 7.19 0 0 0-5.777 5.193L7.013 26.438c.744-2.717 1.202-4.355 5.886-5.203" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-g)" d="M12.899 21.236c-3.901.706-4.87 1.962-5.514 3.932L4.279 36.577s.992-3.633 5.796-4.41l18.352-2.673.136-.022a1.71 1.71 0 0 0 1.388-1.244l2.73-9.915z" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-h)" fill-opacity=".2" d="M12.899 21.236c-3.901.706-4.87 1.962-5.514 3.932L4.279 36.577s.992-3.633 5.796-4.41l18.352-2.673.136-.022a1.71 1.71 0 0 0 1.388-1.244l2.73-9.915z" /><path fill="url(#f10-nested-fabric-icon-i7fa1c1-i)" fill-rule="evenodd" d="M10.075 32.167c-4.06.657-5.392 3.345-5.71 4.164a5.63 5.63 0 0 0 4.638 7.59c.792.114 1.688.108 2.692-.039l4.613-.637a2.92 2.92 0 0 0 2.421-2.127l2.894-10.633-11.547 1.683z" clip-rule="evenodd" /><defs><linearGradient id="f10-nested-fabric-icon-i7fa1c1-a" x1="12.953" x2="12.953" y1="44.001" y2="29.457" gradientUnits="userSpaceOnUse"><stop offset=".056" stop-color="#2AAC94" /><stop offset=".155" stop-color="#239C87" /><stop offset=".372" stop-color="#177E71" /><stop offset=".588" stop-color="#0E6961" /><stop offset=".799" stop-color="#095D57" /><stop offset="1" stop-color="#085954" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-b" x1="31.331" x2="17.286" y1="33.448" y2="18.173" gradientUnits="userSpaceOnUse"><stop offset=".042" stop-color="#ABE88E" /><stop offset=".549" stop-color="#2AAA92" /><stop offset=".906" stop-color="#117865" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-c" x1="-3.182" x2="10.183" y1="32.706" y2="28.148" gradientUnits="userSpaceOnUse"><stop stop-color="#6AD6F9" /><stop offset="1" stop-color="#6AD6F9" stop-opacity="0" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-d" x1="7.013" x2="42.589" y1="15.219" y2="15.219" gradientUnits="userSpaceOnUse"><stop offset=".043" stop-color="#25FFD4" /><stop offset=".874" stop-color="#55DDB9" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-e" x1="7.013" x2="39.06" y1="10.247" y2="25.128" gradientUnits="userSpaceOnUse"><stop stop-color="#6AD6F9" /><stop offset=".23" stop-color="#60E9D0" /><stop offset=".651" stop-color="#6DE9BB" /><stop offset=".994" stop-color="#ABE88E" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-f" x1="9.978" x2="27.404" y1="13.031" y2="16.885" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity="0" /><stop offset=".459" stop-color="#fff" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-g" x1="15.756" x2="16.168" y1="27.96" y2="15.74" gradientUnits="userSpaceOnUse"><stop offset=".205" stop-color="#063D3B" stop-opacity="0" /><stop offset=".586" stop-color="#063D3B" stop-opacity=".237" /><stop offset=".872" stop-color="#063D3B" stop-opacity=".75" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-h" x1="2.81" x2="17.701" y1="26.744" y2="29.545" gradientUnits="userSpaceOnUse"><stop stop-color="#fff" stop-opacity="0" /><stop offset=".459" stop-color="#fff" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></linearGradient><linearGradient id="f10-nested-fabric-icon-i7fa1c1-i" x1="13.567" x2="10.662" y1="39.97" y2="25.764" gradientUnits="userSpaceOnUse"><stop offset=".064" stop-color="#063D3B" stop-opacity="0" /><stop offset=".17" stop-color="#063D3B" stop-opacity=".135" /><stop offset=".562" stop-color="#063D3B" stop-opacity=".599" /><stop offset=".85" stop-color="#063D3B" stop-opacity=".9" /><stop offset="1" stop-color="#063D3B" /></linearGradient></defs></svg></g>
+<text class="h" x="1280" y="131" text-anchor="start">Fabric</text>
+<rect x="1244" y="162" width="152" height="86" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="1256" y="186" text-anchor="start">Mirroring</text>
+<text class="d" x="1256" y="208" text-anchor="start">service: keeps the</text>
+<text class="d" x="1256" y="226" text-anchor="start">last LSN, merges</text>
+<rect x="1244" y="262" width="152" height="70" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="1256" y="286" text-anchor="start">OneLake</text>
+<text class="d" x="1256" y="308" text-anchor="start">Delta tables</text>
+<rect x="1244" y="346" width="152" height="86" rx="10" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="1256" y="370" text-anchor="start">SQL analytics</text>
+<text class="d" x="1256" y="392" text-anchor="start">endpoint, semantic</text>
+<text class="d" x="1256" y="410" text-anchor="start">models, Spark</text>
+<path class="l-blue" d="M1320 248 V260" />
+<path class="l-blue" d="M1320 332 V344" />
+<path class="l-blue" d="M200 230 H248" />
+<circle cx="222" cy="214" r="13" fill="#c2410c" /><text class="badge" x="222" y="218.5" text-anchor="middle">1</text>
+<path class="l-orange" d="M550 193 H668" />
+<circle cx="608" cy="176" r="13" fill="#c2410c" /><text class="badge" x="608" y="180.5" text-anchor="middle">2</text>
+<text class="capo" x="575" y="218" text-anchor="start">log blocks</text>
+<path class="l-blue" d="M900 224 V238" />
+<path class="l-blue" d="M830 273 H812" />
+<path class="l-blue" d="M480 224 V238" />
+<circle cx="500" cy="231" r="13" fill="#c2410c" /><text class="badge" x="500" y="235.5" text-anchor="middle">3</text>
+<path class="l-blue" d="M480 306 V320" />
+<path class="l-orange-d" d="M550 355 H668" />
+<circle cx="608" cy="338" r="13" fill="#c2410c" /><text class="badge" x="608" y="342.5" text-anchor="middle">4</text>
+<text class="capo" x="572" y="380" text-anchor="start">via the log</text>
+<path class="l-purple" d="M990 355 C1010 355 1010 290 1028 290" />
+<circle cx="1012" cy="328" r="13" fill="#7b5ea7" /><text class="badge" x="1012" y="332.5" text-anchor="middle">5</text>
+<path class="l-purple" d="M1200 250 H1242" />
+<circle cx="1220" cy="228" r="13" fill="#2f7d4f" /><text class="badge" x="1220" y="232.5" text-anchor="middle">6</text>
+<text class="cap" x="40" y="520" text-anchor="start">Where the change is, measured from its commit (lab, mirror reading the secondary)</text>
+<path d="M40.0 530 H248.0 L260.0 564 L248.0 598 H40.0 L52.0 564 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="70.0" cy="564" r="11" fill="#c2410c" /><text class="badge" x="70.0" y="568.5" text-anchor="middle">1</text>
+<text class="s" x="88.0" y="552" text-anchor="start">Commit, log hardened</text>
+<text class="s" x="88.0" y="567" text-anchor="start">on both replicas</text>
+<text class="capo" x="88.0" y="586" text-anchor="start">p50 8 ms</text>
+<path d="M268.0 530 H476.0 L488.0 564 L476.0 598 H268.0 L280.0 564 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="298.0" cy="564" r="11" fill="#c2410c" /><text class="badge" x="298.0" y="568.5" text-anchor="middle">2</text>
+<text class="s" x="316.0" y="552" text-anchor="start">Redo: row readable</text>
+<text class="s" x="316.0" y="567" text-anchor="start">on the secondary</text>
+<text class="capo" x="316.0" y="586" text-anchor="start">p50 55-180 ms</text>
+<path d="M496.0 530 H704.0 L716.0 564 L704.0 598 H496.0 L508.0 564 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="526.0" cy="564" r="11" fill="#c2410c" /><text class="badge" x="526.0" y="568.5" text-anchor="middle">3</text>
+<text class="s" x="544.0" y="552" text-anchor="start">Capture writes CDC</text>
+<text class="s" x="544.0" y="567" text-anchor="start">rows on the primary</text>
+<text class="capo" x="544.0" y="586" text-anchor="start">p50 0.8 s</text>
+<path d="M724.0 530 H932.0 L944.0 564 L932.0 598 H724.0 L736.0 564 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="754.0" cy="564" r="11" fill="#c2410c" /><text class="badge" x="754.0" y="568.5" text-anchor="middle">4</text>
+<text class="s" x="772.0" y="552" text-anchor="start">CDC rows readable</text>
+<text class="s" x="772.0" y="567" text-anchor="start">on the secondary</text>
+<text class="capo" x="772.0" y="586" text-anchor="start">p50 1.1 s</text>
+<path d="M952.0 530 H1160.0 L1172.0 564 L1160.0 598 H952.0 L964.0 564 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="982.0" cy="564" r="11" fill="#c2410c" /><text class="badge" x="982.0" y="568.5" text-anchor="middle">5</text>
+<text class="s" x="1000.0" y="552" text-anchor="start">Gateway reads net</text>
+<text class="s" x="1000.0" y="567" text-anchor="start">changes, ~every 30 s</text>
+<text class="capo" x="1000.0" y="586" text-anchor="start">0-30 s wait</text>
+<path d="M1180.0 530 H1388.0 L1400.0 564 L1388.0 598 H1180.0 L1192.0 564 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="1210.0" cy="564" r="11" fill="#c2410c" /><text class="badge" x="1210.0" y="568.5" text-anchor="middle">6</text>
+<text class="s" x="1228.0" y="552" text-anchor="start">Merged into Delta,</text>
+<text class="s" x="1228.0" y="567" text-anchor="start">queryable in Fabric</text>
+<text class="capo" x="1228.0" y="586" text-anchor="start">p50 56 s</text>
+</svg>

@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-labelledby="title description">
+  <title id="title">Hop 1: a transaction commits on the primary and is hardened on the synchronous secondary</title>
+  <desc id="description">Sequence diagram with lifelines for the application, the primary log, the primary log file, the AG transport and the secondary log file. The transaction writes three tables and commits; the log block is flushed locally and sent to the secondary at the same time; the secondary hardens it and acknowledges; only then does the commit return. Measured commit time p50 7 to 8 ms.</desc>
+  <defs>
+    <marker id="a-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#32647b" /></marker>
+    <marker id="a-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L9 4.5 0 9Z" fill="#c2410c" /></marker>
+    <marker id="a-purple" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#7b5ea7" /></marker>
+    <marker id="a-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#2f7d4f" /></marker>
+    <marker id="a-grey" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#7a8b99" /></marker>
+    <marker id="a-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#b42318" /></marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 25px; font-weight: 700 }
+      .sub { font-size: 13.5px; fill: #426073 }
+      .section { font-size: 16px; font-weight: 700 }
+      .h { font-size: 14.5px; font-weight: 700 }
+      .d { font-size: 13px; fill: #36566b }
+      .s { font-size: 11.5px; fill: #4d6a7d }
+      .cap { font-size: 12.5px; font-weight: 600; fill: #32647b }
+      .capo { font-size: 12.5px; font-weight: 600; fill: #b2410c }
+      .capp { font-size: 12.5px; font-weight: 600; fill: #6a4c96 }
+      .capr { font-size: 12.5px; font-weight: 600; fill: #b42318 }
+      .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; fill: #1f3442 }
+      .monos { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; fill: #1f3442 }
+      .badge { font-size: 12px; font-weight: 700; fill: #fff }
+      .big { font-size: 22px; font-weight: 700; fill: #b2410c }
+      .l-blue { fill: none; stroke: #32647b; stroke-width: 2; marker-end: url(#a-blue) }
+      .l-orange { fill: none; stroke: #c2410c; stroke-width: 3; marker-end: url(#a-orange) }
+      .l-orange-d { fill: none; stroke: #c2410c; stroke-width: 2.5; stroke-dasharray: 7 5; marker-end: url(#a-orange) }
+      .l-purple { fill: none; stroke: #7b5ea7; stroke-width: 2; marker-end: url(#a-purple) }
+      .l-green { fill: none; stroke: #2f7d4f; stroke-width: 2; marker-end: url(#a-green) }
+      .l-grey { fill: none; stroke: #7a8b99; stroke-width: 1.5; stroke-dasharray: 4 4; marker-end: url(#a-grey) }
+      .l-red { fill: none; stroke: #b42318; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#a-red) }
+      .life { stroke: #9db3c2; stroke-width: 1.5; stroke-dasharray: 5 5 }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1440" height="760" rx="22" fill="#fff" />
+<text class="title" x="36" y="46" text-anchor="start">Hop 1: commit with synchronous commit</text>
+<text class="sub" x="38" y="72" text-anchor="start">The transaction's log records are written once and hardened twice. The commit returns only when the secondary has the log block on disk.</text>
+<rect x="25" y="96" width="190" height="40" rx="8" fill="#f5f7f9" stroke="#aab7c2" stroke-width="1.5" />
+<text class="h" x="120" y="121" text-anchor="middle">Application</text>
+<line class="life" x1="120" y1="136" x2="120" y2="520" />
+<rect x="325" y="96" width="190" height="40" rx="8" fill="#eef7ff" stroke="#7fb0d3" stroke-width="1.5" />
+<text class="h" x="420" y="121" text-anchor="middle">Primary log buffer</text>
+<line class="life" x1="420" y1="136" x2="420" y2="520" />
+<rect x="595" y="96" width="190" height="40" rx="8" fill="#eef7ff" stroke="#7fb0d3" stroke-width="1.5" />
+<text class="h" x="690" y="121" text-anchor="middle">Primary log file</text>
+<line class="life" x1="690" y1="136" x2="690" y2="520" />
+<rect x="865" y="96" width="190" height="40" rx="8" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="960" y="121" text-anchor="middle">AG transport</text>
+<line class="life" x1="960" y1="136" x2="960" y2="520" />
+<rect x="1155" y="96" width="190" height="40" rx="8" fill="#fff8ec" stroke="#d9a85a" stroke-width="1.5" />
+<text class="h" x="1250" y="121" text-anchor="middle">Secondary log file</text>
+<line class="life" x1="1250" y1="136" x2="1250" y2="520" />
+<path class="l-blue" d="M120 170 H416" />
+<text class="cap" x="270.0" y="163" text-anchor="middle">INSERT Orders, AppliedOperations, LoadEvents</text>
+<path class="l-blue" d="M120 230 H416" />
+<text class="cap" x="270.0" y="223" text-anchor="middle">COMMIT</text>
+<path class="l-blue" d="M420 270 H686" />
+<text class="cap" x="555.0" y="263" text-anchor="middle">flush log block</text>
+<path class="l-orange" d="M420 300 H956" />
+<text class="capo" x="690.0" y="293" text-anchor="middle">send the same block (log capture)</text>
+<path class="l-orange" d="M960 340 H1246" />
+<text class="capo" x="1105.0" y="333" text-anchor="middle">receive and write</text>
+<path class="l-orange" d="M1250 390 H964" />
+<text class="capo" x="1105.0" y="383" text-anchor="middle">hardened: acknowledge</text>
+<path class="l-orange" d="M960 420 H424" />
+<text class="capo" x="690.0" y="413" text-anchor="middle">secondary at commit LSN</text>
+<path class="l-blue" d="M420 470 H124" />
+<text class="cap" x="270.0" y="463" text-anchor="middle">COMMIT returns</text>
+<rect x="700" y="253" width="90" height="30" rx="6" fill="#eef7ff" stroke="#7fb0d3" stroke-width="1.5" />
+<text class="s" x="745" y="273" text-anchor="middle">hardened</text>
+<rect x="1262" y="340" width="90" height="30" rx="6" fill="#fff8ec" stroke="#d9a85a" stroke-width="1.5" />
+<text class="s" x="1307" y="360" text-anchor="middle">hardened</text>
+<path d="M100 455 h-14 v-225 h14" fill="none" stroke="#c2410c" stroke-width="1.5" />
+<text class="capo" x="78" y="345" text-anchor="end">p50 7-8 ms</text>
+<text class="cap" x="40" y="560" text-anchor="start">Log records of the transaction (LSNs illustrative). The same bytes, with the same LSNs, are written on both replicas.</text>
+<rect x="40" y="574" width="170" height="44" rx="5" fill="#fff" stroke="#9db3c2" stroke-width="1.3" />
+<text class="monos" x="125.0" y="590" text-anchor="middle">BEGIN_XACT</text>
+<text class="s" x="125.0" y="606" text-anchor="middle">LSN ...:01A0:0001</text>
+<rect x="220" y="574" width="170" height="44" rx="5" fill="#fff1e8" stroke="#d9a85a" stroke-width="1.3" />
+<text class="monos" x="305.0" y="590" text-anchor="middle">INSERT_ROWS</text>
+<text class="s" x="305.0" y="606" text-anchor="middle">dbo.Orders</text>
+<rect x="400" y="574" width="170" height="44" rx="5" fill="#fff" stroke="#9db3c2" stroke-width="1.3" />
+<text class="monos" x="485.0" y="590" text-anchor="middle">INSERT_ROWS</text>
+<text class="s" x="485.0" y="606" text-anchor="middle">AppliedOperations</text>
+<rect x="580" y="574" width="170" height="44" rx="5" fill="#fff1e8" stroke="#d9a85a" stroke-width="1.3" />
+<text class="monos" x="665.0" y="590" text-anchor="middle">INSERT_ROWS</text>
+<text class="s" x="665.0" y="606" text-anchor="middle">dbo.LoadEvents</text>
+<rect x="760" y="574" width="170" height="44" rx="5" fill="#fff" stroke="#9db3c2" stroke-width="1.3" />
+<text class="monos" x="845.0" y="590" text-anchor="middle">COMMIT_XACT</text>
+<text class="s" x="845.0" y="606" text-anchor="middle">LSN ...:01A0:0005</text>
+<text class="s" x="960" y="586" text-anchor="start">Orange records belong to CDC-tracked tables.</text>
+<text class="s" x="960" y="602" text-anchor="start">Capture reads them in hop 3; until then the log</text>
+<text class="s" x="960" y="618" text-anchor="start">can't be truncated past them (log_reuse_wait</text>
+<text class="s" x="960" y="634" text-anchor="start">REPLICATION).</text>
+<text class="cap" x="40" y="654" text-anchor="start">Where the change is, measured from its commit (lab, mirror reading the secondary)</text>
+<path d="M40.0 664 H248.0 L260.0 698 L248.0 732 H40.0 L52.0 698 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="70.0" cy="698" r="11" fill="#c2410c" /><text class="badge" x="70.0" y="702.5" text-anchor="middle">1</text>
+<text class="s" x="88.0" y="686" text-anchor="start">Commit, log hardened</text>
+<text class="s" x="88.0" y="701" text-anchor="start">on both replicas</text>
+<text class="capo" x="88.0" y="720" text-anchor="start">p50 8 ms</text>
+<path d="M268.0 664 H476.0 L488.0 698 L476.0 732 H268.0 L280.0 698 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="298.0" cy="698" r="11" fill="#9aaab6" /><text class="badge" x="298.0" y="702.5" text-anchor="middle">2</text>
+<text class="s" x="316.0" y="686" text-anchor="start">Redo: row readable</text>
+<text class="s" x="316.0" y="701" text-anchor="start">on the secondary</text>
+<text class="cap" x="316.0" y="720" text-anchor="start">p50 55-180 ms</text>
+<path d="M496.0 664 H704.0 L716.0 698 L704.0 732 H496.0 L508.0 698 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="526.0" cy="698" r="11" fill="#9aaab6" /><text class="badge" x="526.0" y="702.5" text-anchor="middle">3</text>
+<text class="s" x="544.0" y="686" text-anchor="start">Capture writes CDC</text>
+<text class="s" x="544.0" y="701" text-anchor="start">rows on the primary</text>
+<text class="cap" x="544.0" y="720" text-anchor="start">p50 0.8 s</text>
+<path d="M724.0 664 H932.0 L944.0 698 L932.0 732 H724.0 L736.0 698 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="754.0" cy="698" r="11" fill="#9aaab6" /><text class="badge" x="754.0" y="702.5" text-anchor="middle">4</text>
+<text class="s" x="772.0" y="686" text-anchor="start">CDC rows readable</text>
+<text class="s" x="772.0" y="701" text-anchor="start">on the secondary</text>
+<text class="cap" x="772.0" y="720" text-anchor="start">p50 1.1 s</text>
+<path d="M952.0 664 H1160.0 L1172.0 698 L1160.0 732 H952.0 L964.0 698 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="982.0" cy="698" r="11" fill="#9aaab6" /><text class="badge" x="982.0" y="702.5" text-anchor="middle">5</text>
+<text class="s" x="1000.0" y="686" text-anchor="start">Gateway reads net</text>
+<text class="s" x="1000.0" y="701" text-anchor="start">changes, ~every 30 s</text>
+<text class="cap" x="1000.0" y="720" text-anchor="start">0-30 s wait</text>
+<path d="M1180.0 664 H1388.0 L1400.0 698 L1388.0 732 H1180.0 L1192.0 698 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="1210.0" cy="698" r="11" fill="#9aaab6" /><text class="badge" x="1210.0" y="702.5" text-anchor="middle">6</text>
+<text class="s" x="1228.0" y="686" text-anchor="start">Merged into Delta,</text>
+<text class="s" x="1228.0" y="701" text-anchor="start">queryable in Fabric</text>
+<text class="cap" x="1228.0" y="720" text-anchor="start">p50 56 s</text>
+</svg>

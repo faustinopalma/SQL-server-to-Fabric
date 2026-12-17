@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="920" viewBox="0 0 1440 920" role="img" aria-labelledby="title description">
+  <title id="title">Hop 5: what the gateway runs against the secondary in each polling cycle</title>
+  <desc id="description">Each cycle, per table and about every 30 seconds, the Fabric replicator opens a new connection through the gateway to the secondary, runs a validation script that checks the capture instance, the DDL history and that the last processed LSN is still inside the change table range, counts the changed keys, and when there are changes reads them with cdc.fn_cdc_get_net_changes, adding a row marker column. An example shows three changes of one key collapsing into one net row. The rows go through the gateway to the Fabric mirroring service.</desc>
+  <defs>
+    <marker id="a-blue" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#32647b" /></marker>
+    <marker id="a-orange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L9 4.5 0 9Z" fill="#c2410c" /></marker>
+    <marker id="a-purple" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#7b5ea7" /></marker>
+    <marker id="a-green" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#2f7d4f" /></marker>
+    <marker id="a-grey" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#7a8b99" /></marker>
+    <marker id="a-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4 0 8Z" fill="#b42318" /></marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #102a3a }
+      .title { font-size: 25px; font-weight: 700 }
+      .sub { font-size: 13.5px; fill: #426073 }
+      .section { font-size: 16px; font-weight: 700 }
+      .h { font-size: 14.5px; font-weight: 700 }
+      .d { font-size: 13px; fill: #36566b }
+      .s { font-size: 11.5px; fill: #4d6a7d }
+      .cap { font-size: 12.5px; font-weight: 600; fill: #32647b }
+      .capo { font-size: 12.5px; font-weight: 600; fill: #b2410c }
+      .capp { font-size: 12.5px; font-weight: 600; fill: #6a4c96 }
+      .capr { font-size: 12.5px; font-weight: 600; fill: #b42318 }
+      .mono { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; fill: #1f3442 }
+      .monos { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; fill: #1f3442 }
+      .badge { font-size: 12px; font-weight: 700; fill: #fff }
+      .big { font-size: 22px; font-weight: 700; fill: #b2410c }
+      .l-blue { fill: none; stroke: #32647b; stroke-width: 2; marker-end: url(#a-blue) }
+      .l-orange { fill: none; stroke: #c2410c; stroke-width: 3; marker-end: url(#a-orange) }
+      .l-orange-d { fill: none; stroke: #c2410c; stroke-width: 2.5; stroke-dasharray: 7 5; marker-end: url(#a-orange) }
+      .l-purple { fill: none; stroke: #7b5ea7; stroke-width: 2; marker-end: url(#a-purple) }
+      .l-green { fill: none; stroke: #2f7d4f; stroke-width: 2; marker-end: url(#a-green) }
+      .l-grey { fill: none; stroke: #7a8b99; stroke-width: 1.5; stroke-dasharray: 4 4; marker-end: url(#a-grey) }
+      .l-red { fill: none; stroke: #b42318; stroke-width: 2; stroke-dasharray: 6 4; marker-end: url(#a-red) }
+      .life { stroke: #9db3c2; stroke-width: 1.5; stroke-dasharray: 5 5 }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1440" height="920" rx="22" fill="#fff" />
+<text class="title" x="36" y="46" text-anchor="start">Hop 5: the replicator's cycle on the secondary</text>
+<text class="sub" x="38" y="72" text-anchor="start">Captured with Extended Events on SQL22B (login fabric_reader, client GW01, applications 'Data Integration-&lt;id&gt;' and 'Mashup Engine (TridentReplicator)').</text>
+<rect x="30" y="100" width="690" height="74" rx="10" fill="#f4effa" stroke="#b9a5d6" stroke-width="1.5" />
+<circle cx="56" cy="122" r="13" fill="#7b5ea7" /><text class="badge" x="56" y="126.5" text-anchor="middle">A</text>
+<text class="h" x="80" y="127" text-anchor="start">Connect</text>
+<text class="s" x="222" y="127" text-anchor="start">New TDS connection through the gateway to SQL22B.onprem.test,14333,</text>
+<text class="s" x="222" y="145" text-anchor="start">encrypted, as fabric_reader. One short connection per table and cycle.</text>
+<rect x="30" y="188" width="690" height="110" rx="10" fill="#f4effa" stroke="#b9a5d6" stroke-width="1.5" />
+<circle cx="56" cy="210" r="13" fill="#7b5ea7" /><text class="badge" x="56" y="214.5" text-anchor="middle">B</text>
+<text class="h" x="80" y="215" text-anchor="start">Validate</text>
+<text class="s" x="222" y="215" text-anchor="start">sp_cdc_help_change_data_capture: a capture instance with net changes,</text>
+<text class="s" x="222" y="233" text-anchor="start" xml:space="preserve">else THROW 50102.  sp_cdc_get_ddl_history: DDL other than DROP COLUMN,</text>
+<text class="s" x="222" y="251" text-anchor="start" xml:space="preserve">THROW 50103.  Last LSN between fn_cdc_get_min_lsn(ci) and</text>
+<text class="s" x="222" y="269" text-anchor="start">fn_cdc_get_max_lsn(), else THROW 50104.</text>
+<rect x="30" y="312" width="690" height="92" rx="10" fill="#f4effa" stroke="#b9a5d6" stroke-width="1.5" />
+<circle cx="56" cy="334" r="13" fill="#7b5ea7" /><text class="badge" x="56" y="338.5" text-anchor="middle">C</text>
+<text class="h" x="80" y="339" text-anchor="start">Size the batch</text>
+<text class="s" x="222" y="339" text-anchor="start">from = fn_cdc_increment_lsn(last LSN), to = fn_cdc_get_max_lsn().</text>
+<text class="s" x="222" y="357" text-anchor="start">Count distinct primary keys changed between them in cdc.&lt;ci&gt;_CT;</text>
+<text class="s" x="222" y="375" text-anchor="start">return from, to and fn_cdc_map_lsn_to_time(from).</text>
+<rect x="30" y="418" width="690" height="56" rx="10" fill="#f4effa" stroke="#b9a5d6" stroke-width="1.5" />
+<circle cx="56" cy="440" r="13" fill="#7b5ea7" /><text class="badge" x="56" y="444.5" text-anchor="middle">D</text>
+<text class="h" x="80" y="445" text-anchor="start">Read net changes</text>
+<text class="s" x="222" y="445" text-anchor="start">Only when the count is above zero (code below).</text>
+<rect x="30" y="488" width="690" height="74" rx="10" fill="#f4effa" stroke="#b9a5d6" stroke-width="1.5" />
+<circle cx="56" cy="510" r="13" fill="#7b5ea7" /><text class="badge" x="56" y="514.5" text-anchor="middle">E</text>
+<text class="h" x="80" y="515" text-anchor="start">Hand over</text>
+<text class="s" x="222" y="515" text-anchor="start">The rows go back through the gateway to the Fabric mirroring service,</text>
+<text class="s" x="222" y="533" text-anchor="start">which merges them (hop 6) and stores 'to' as the new last LSN.</text>
+<rect x="30" y="580" width="690" height="118" rx="8" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5" />
+<text class="mono" x="40" y="602" text-anchor="start">SELECT [OrderId], [Status], [Amount],</text>
+<text class="mono" x="40" y="619" text-anchor="start" xml:space="preserve">  CASE net.__$operation WHEN 2 THEN 0   -- insert</text>
+<text class="mono" x="40" y="636" text-anchor="start" xml:space="preserve">                        WHEN 4 THEN 1   -- update</text>
+<text class="mono" x="40" y="653" text-anchor="start" xml:space="preserve">                        WHEN 1 THEN 2   -- delete</text>
+<text class="mono" x="40" y="670" text-anchor="start" xml:space="preserve">  END AS [__rowMarker__]</text>
+<text class="mono" x="40" y="687" text-anchor="start">FROM [cdc].[fn_cdc_get_net_changes_dbo_Orders](@from, @to, 'all') AS net</text>
+<text class="s" x="30" y="722" text-anchor="start">__rowMarker__ uses the values of the Open Mirroring landing-zone format.</text>
+<text class="s" x="30" y="739" text-anchor="start">The last LSN is kept by the mirroring service; error 50104 calls it checkpoint.json.</text>
+<rect x="750" y="100" width="660" height="470" rx="14" fill="#ffffff" stroke="#c9d4dc" stroke-width="1.5" />
+<text class="h" x="770" y="130" text-anchor="start">Net changes: one row per key and window</text>
+<text class="cap" x="770" y="156" text-anchor="start">cdc.dbo_Orders_CT between @from and @to</text>
+<rect x="770" y="168" width="470" height="144" rx="6" fill="#fff" stroke="#b7c6d1" />
+<rect x="770" y="168" width="470" height="24" rx="6" fill="#e8eef3" />
+<text class="monos" x="776" y="184" text-anchor="start">__$start_lsn</text>
+<text class="monos" x="886" y="184" text-anchor="start">__$operation</text>
+<text class="monos" x="996" y="184" text-anchor="start">OrderId</text>
+<text class="monos" x="1086" y="184" text-anchor="start">Status</text>
+<text class="monos" x="1166" y="184" text-anchor="start">Amount</text>
+<rect x="771" y="192" width="468" height="24" fill="#fff1e8" />
+<line x1="770" y1="192" x2="1240" y2="192" stroke="#d6e0e7" />
+<text class="monos" x="776" y="208" text-anchor="start">L1</text>
+<text class="monos" x="886" y="208" text-anchor="start">2</text>
+<text class="monos" x="996" y="208" text-anchor="start">48050</text>
+<text class="monos" x="1086" y="208" text-anchor="start">New</text>
+<text class="monos" x="1166" y="208" text-anchor="start">25.00</text>
+<rect x="771" y="216" width="468" height="24" fill="#fff1e8" />
+<line x1="770" y1="216" x2="1240" y2="216" stroke="#d6e0e7" />
+<text class="monos" x="776" y="232" text-anchor="start">L7</text>
+<text class="monos" x="886" y="232" text-anchor="start">3</text>
+<text class="monos" x="996" y="232" text-anchor="start">48050</text>
+<text class="monos" x="1086" y="232" text-anchor="start">New</text>
+<text class="monos" x="1166" y="232" text-anchor="start">25.00</text>
+<rect x="771" y="240" width="468" height="24" fill="#fff1e8" />
+<line x1="770" y1="240" x2="1240" y2="240" stroke="#d6e0e7" />
+<text class="monos" x="776" y="256" text-anchor="start">L7</text>
+<text class="monos" x="886" y="256" text-anchor="start">4</text>
+<text class="monos" x="996" y="256" text-anchor="start">48050</text>
+<text class="monos" x="1086" y="256" text-anchor="start">Paid</text>
+<text class="monos" x="1166" y="256" text-anchor="start">31.50</text>
+<line x1="770" y1="264" x2="1240" y2="264" stroke="#d6e0e7" />
+<text class="monos" x="776" y="280" text-anchor="start">L9</text>
+<text class="monos" x="886" y="280" text-anchor="start">1</text>
+<text class="monos" x="996" y="280" text-anchor="start">48012</text>
+<text class="monos" x="1086" y="280" text-anchor="start">Paid</text>
+<text class="monos" x="1166" y="280" text-anchor="start">12.00</text>
+<line x1="770" y1="288" x2="1240" y2="288" stroke="#d6e0e7" />
+<text class="monos" x="776" y="304" text-anchor="start">L9</text>
+<text class="monos" x="886" y="304" text-anchor="start">2</text>
+<text class="monos" x="996" y="304" text-anchor="start">48900</text>
+<text class="monos" x="1086" y="304" text-anchor="start">New</text>
+<text class="monos" x="1166" y="304" text-anchor="start">40.00</text>
+<path class="l-purple" d="M1010 322 V352" />
+<text class="monos" x="1024" y="342" text-anchor="start">fn_cdc_get_net_changes_dbo_Orders(@from, @to, 'all')</text>
+<rect x="770" y="362" width="480" height="96" rx="6" fill="#fff" stroke="#b7c6d1" />
+<rect x="770" y="362" width="480" height="24" rx="6" fill="#e8eef3" />
+<text class="monos" x="776" y="378" text-anchor="start">OrderId</text>
+<text class="monos" x="866" y="378" text-anchor="start">Status</text>
+<text class="monos" x="946" y="378" text-anchor="start">Amount</text>
+<text class="monos" x="1026" y="378" text-anchor="start">__$operation</text>
+<text class="monos" x="1136" y="378" text-anchor="start">__rowMarker__</text>
+<rect x="771" y="386" width="478" height="24" fill="#fff1e8" />
+<line x1="770" y1="386" x2="1250" y2="386" stroke="#d6e0e7" />
+<text class="monos" x="776" y="402" text-anchor="start">48050</text>
+<text class="monos" x="866" y="402" text-anchor="start">Paid</text>
+<text class="monos" x="946" y="402" text-anchor="start">31.50</text>
+<text class="monos" x="1026" y="402" text-anchor="start">2</text>
+<text class="monos" x="1136" y="402" text-anchor="start" xml:space="preserve">0  insert</text>
+<line x1="770" y1="410" x2="1250" y2="410" stroke="#d6e0e7" />
+<text class="monos" x="776" y="426" text-anchor="start">48012</text>
+<text class="monos" x="866" y="426" text-anchor="start">Paid</text>
+<text class="monos" x="946" y="426" text-anchor="start">12.00</text>
+<text class="monos" x="1026" y="426" text-anchor="start">1</text>
+<text class="monos" x="1136" y="426" text-anchor="start" xml:space="preserve">2  delete</text>
+<line x1="770" y1="434" x2="1250" y2="434" stroke="#d6e0e7" />
+<text class="monos" x="776" y="450" text-anchor="start">48900</text>
+<text class="monos" x="866" y="450" text-anchor="start">New</text>
+<text class="monos" x="946" y="450" text-anchor="start">40.00</text>
+<text class="monos" x="1026" y="450" text-anchor="start">2</text>
+<text class="monos" x="1136" y="450" text-anchor="start" xml:space="preserve">0  insert</text>
+<text class="s" x="770" y="482" text-anchor="start">Order 48050 was inserted and updated inside the window: the net</text>
+<text class="s" x="770" y="500" text-anchor="start">result is one insert with the final values. Intermediate states never</text>
+<text class="s" x="770" y="518" text-anchor="start">reach Fabric; a longer window collapses more changes per key.</text>
+<text class="s" x="770" y="536" text-anchor="start">Net changes need @supports_net_changes = 1 on the capture instance.</text>
+<rect x="750" y="590" width="660" height="170" rx="14" fill="#f5f7f9" stroke="#aab7c2" stroke-width="1.5" />
+<text class="h" x="770" y="620" text-anchor="start">Cadence observed</text>
+<text class="s" x="770" y="646" text-anchor="start">About every 30 s per table, the validation script on a new connection.</text>
+<text class="s" x="770" y="665" text-anchor="start">At mirror start: table list, version check, CDC checks (sp_cdc_enable_db</text>
+<text class="s" x="770" y="684" text-anchor="start">and sp_cdc_enable_table only if CDC is missing), snapshot with</text>
+<text class="s" x="770" y="703" text-anchor="start">SELECT * FROM the table, then the cycle above.</text>
+<text class="cap" x="40" y="796" text-anchor="start">Where the change is, measured from its commit (lab, mirror reading the secondary)</text>
+<path d="M40.0 806 H248.0 L260.0 840 L248.0 874 H40.0 L52.0 840 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="70.0" cy="840" r="11" fill="#9aaab6" /><text class="badge" x="70.0" y="844.5" text-anchor="middle">1</text>
+<text class="s" x="88.0" y="828" text-anchor="start">Commit, log hardened</text>
+<text class="s" x="88.0" y="843" text-anchor="start">on both replicas</text>
+<text class="cap" x="88.0" y="862" text-anchor="start">p50 8 ms</text>
+<path d="M268.0 806 H476.0 L488.0 840 L476.0 874 H268.0 L280.0 840 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="298.0" cy="840" r="11" fill="#9aaab6" /><text class="badge" x="298.0" y="844.5" text-anchor="middle">2</text>
+<text class="s" x="316.0" y="828" text-anchor="start">Redo: row readable</text>
+<text class="s" x="316.0" y="843" text-anchor="start">on the secondary</text>
+<text class="cap" x="316.0" y="862" text-anchor="start">p50 55-180 ms</text>
+<path d="M496.0 806 H704.0 L716.0 840 L704.0 874 H496.0 L508.0 840 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="526.0" cy="840" r="11" fill="#9aaab6" /><text class="badge" x="526.0" y="844.5" text-anchor="middle">3</text>
+<text class="s" x="544.0" y="828" text-anchor="start">Capture writes CDC</text>
+<text class="s" x="544.0" y="843" text-anchor="start">rows on the primary</text>
+<text class="cap" x="544.0" y="862" text-anchor="start">p50 0.8 s</text>
+<path d="M724.0 806 H932.0 L944.0 840 L932.0 874 H724.0 L736.0 840 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="754.0" cy="840" r="11" fill="#9aaab6" /><text class="badge" x="754.0" y="844.5" text-anchor="middle">4</text>
+<text class="s" x="772.0" y="828" text-anchor="start">CDC rows readable</text>
+<text class="s" x="772.0" y="843" text-anchor="start">on the secondary</text>
+<text class="cap" x="772.0" y="862" text-anchor="start">p50 1.1 s</text>
+<path d="M952.0 806 H1160.0 L1172.0 840 L1160.0 874 H952.0 L964.0 840 Z" fill="#fff1e8" stroke="#c2410c" stroke-width="2.2" />
+<circle cx="982.0" cy="840" r="11" fill="#c2410c" /><text class="badge" x="982.0" y="844.5" text-anchor="middle">5</text>
+<text class="s" x="1000.0" y="828" text-anchor="start">Gateway reads net</text>
+<text class="s" x="1000.0" y="843" text-anchor="start">changes, ~every 30 s</text>
+<text class="capo" x="1000.0" y="862" text-anchor="start">0-30 s wait</text>
+<path d="M1180.0 806 H1388.0 L1400.0 840 L1388.0 874 H1180.0 L1192.0 840 Z" fill="#f5f7f9" stroke="#c9d4dc" stroke-width="1.2" />
+<circle cx="1210.0" cy="840" r="11" fill="#9aaab6" /><text class="badge" x="1210.0" y="844.5" text-anchor="middle">6</text>
+<text class="s" x="1228.0" y="828" text-anchor="start">Merged into Delta,</text>
+<text class="s" x="1228.0" y="843" text-anchor="start">queryable in Fabric</text>
+<text class="cap" x="1228.0" y="862" text-anchor="start">p50 56 s</text>
+</svg>

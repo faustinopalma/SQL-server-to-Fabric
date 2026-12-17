@@ -877,10 +877,14 @@ $out
         $seedShare = "\\SAN01\$($ag.Seed)"
         function Get-AgPrimary {
             foreach ($i in $members) {
-                $r = try { Invoke-LabSql (Get-InstanceServer $i) "SELECT CONVERT(int, ISNULL(sys.fn_hadr_is_primary_replica(N'$db'), 0))" } catch { '' }
+                # Replica role of the AG (works even while the database is outside the AG, for example mid-reseed).
+                $r = try { Invoke-LabSql (Get-InstanceServer $i) @"
+SELECT COUNT(*) FROM sys.dm_hadr_availability_replica_states AS rs JOIN sys.availability_groups AS g ON g.group_id = rs.group_id
+WHERE g.name = N'$($ag.Name)' AND rs.is_local = 1 AND rs.role_desc = N'PRIMARY'
+"@ } catch { '' }
                 if ($r -match '(?m)^\s*1\s*$') { return $i }
             }
-            throw "No primary replica found for $db."
+            throw "No primary replica found for $($ag.Name)."
         }
         function Restart-Fci($i) {
             Invoke-Guest $i.Nodes[0] {
@@ -1075,6 +1079,11 @@ IF EXISTS (SELECT 1 FROM sys.availability_databases_cluster AS d JOIN sys.availa
 DECLARE @Deadline datetime2 = DATEADD(second, 60, SYSUTCDATETIME());
 WHILE EXISTS (SELECT 1 FROM sys.dm_hadr_database_replica_states WHERE database_id = DB_ID(N'$db') AND is_local = 1) AND SYSUTCDATETIME() < @Deadline
     WAITFOR DELAY '00:00:02';
+-- Readers of the secondary copy (native mirror, publisher) keep sessions open that block DROP DATABASE.
+DECLARE @Kill nvarchar(max) = N'';
+SELECT @Kill += N'KILL ' + CAST(session_id AS nvarchar(10)) + N';' FROM sys.dm_exec_sessions
+WHERE database_id = DB_ID(N'$db') AND session_id <> @@SPID;
+EXEC (@Kill);
 IF DB_ID(N'$db') IS NOT NULL DROP DATABASE [$db];
 SELECT 'secondary copy dropped on ' + @@SERVERNAME;
 "@ -Minutes 10

@@ -58,7 +58,7 @@ Fabric Open Mirroring accepts change files from any publisher, so it is supporte
 
 The [manual setup guides](docs/manual-setup/README.md) rebuild the infrastructure and databases of each lab step by step with Azure CLI, with a diagram that grows at every step: [standalone](docs/manual-setup/standalone.md), [FCI](docs/manual-setup/fci.md), [AG](docs/manual-setup/ag.md), [stress](docs/manual-setup/stress.md) and [nested](docs/manual-setup/nested.md).
 
-The [topology comparison](docs/mirroring-topologies.md) summarizes the standalone, FCI, AG and nested topologies side by side, and [AG and FCI compared](docs/ag-vs-fci.md) explains how the two high-availability designs differ for CDC and mirroring. [Error 22902 when mirroring starts](docs/mirroring-cdc-permissions.md) explains why a login that passes the wizard can stop the mirror on SQL Server 2016–2022, and how to enable CDC without giving Fabric `sysadmin`.
+The [topology comparison](docs/mirroring-topologies.md) summarizes the standalone, FCI, AG and nested topologies side by side, and [AG and FCI compared](docs/ag-vs-fci.md) explains how the two high-availability designs differ for CDC and mirroring. [Error 22902 when mirroring starts](docs/mirroring-cdc-permissions.md) explains why a login that passes the wizard can stop the mirror on SQL Server 2016–2022, and how to enable CDC without giving Fabric `sysadmin`. [Native mirroring from an AG secondary](docs/native-mirroring-from-ag-secondary.md) describes the setup and the internal path of a change when the gateway reads CDC from a readable secondary.
 
 ## Lab architectures
 
@@ -98,7 +98,7 @@ Arc doesn't configure the managed identity on an FCI. The lab set it in the regi
 
 ![AG22 with two FCI replicas on a four-node cluster, the AGL22 listener, the gateway cluster, the CDC publisher and three Fabric items](docs/ag-fci-nested.svg)
 
-Two SQL Server 2022 FCIs on the same four-node cluster form one availability group. Native mirroring through the listener, native mirroring pointed at the readable secondary, and the CDC publisher with read-only routing all delivered every change with exact parity, including at 40 operations/s through an AG failover and through a failback followed by a move of the secondary FCI. When the synchronous secondary copy failed, CDC capture on the primary stopped and every path stopped with it, while the mirror pointed at the secondary kept the status `Running`. Details: [AG of two FCIs](labs/nested/ag-fci.md).
+Two SQL Server 2022 FCIs on the same four-node cluster form one availability group. Native mirroring through the listener, native mirroring pointed at the readable secondary, and the CDC publisher with read-only routing all delivered every change with exact parity, including at 40 operations/s through an AG failover and through a failback followed by a move of the secondary FCI. When the synchronous secondary copy failed, CDC capture on the primary stopped and every path stopped with it, while the mirror pointed at the secondary kept the status `Running`. Details: [AG of two FCIs](labs/nested/ag-fci.md). [Native mirroring from an AG secondary](docs/native-mirroring-from-ag-secondary.md) gives the setup steps with their obstacles and follows one change from the primary, through CDC, to Fabric.
 
 ## Standalone lab
 
