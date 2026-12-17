@@ -2,23 +2,23 @@
 
 Fabric mirroring of SQL Server 2016–2022 reads the CDC change tables of the source database. In an Always On availability group, those change tables exist on every replica: the capture job writes them on the primary, and the AG redo copies them to each secondary like any other data. A Fabric connection that points to the network name of a readable secondary therefore mirrors the database without reading the primary.
 
-This page gives the setup procedure with the problems met at each step, then follows one transaction from the primary to Fabric with the time measured at each hop. It is based on the [AG of two FCIs](../labs/nested/ag-fci.md) lab: AG `AG22` with the primary on FCI `SQL22\INST22` and the readable secondary on FCI `SQL22B\INST22B`, the on-premises data gateway cluster GW01/GW02 and SQL Server 2022. With standalone replicas the procedure is the same; only the network names change.
+This page gives the setup procedure with the obstacles and solutions of each step, then follows one transaction from the primary to Fabric with the time measured at each hop. It is based on the [AG of two FCIs](../labs/nested/ag-fci.md) lab: AG `AG22` with the primary on FCI `SQL22\INST22` and the readable secondary on FCI `SQL22B\INST22B`, the on-premises data gateway cluster GW01/GW02 and SQL Server 2022. With standalone replicas the procedure is the same; only the network names change.
 
 > **Support.** The [mirroring limitations](https://learn.microsoft.com/fabric/mirroring/sql-server-limitations) state that mirroring from SQL Server is supported only on a primary database of an availability group, and that failover cluster instances aren't currently supported. The configuration on this page ran in a lab and isn't covered by that statement. For production, mirror through the listener (the primary), or open a support case before relying on a secondary.
 
-## Steps and obstacles
+## Steps, obstacles and solutions
 
-| Step | Where | Obstacle when it is missing |
-|---|---|---|
-| 1 Check the scope | Source instance and tables | Tables without a primary key, or with unsupported key types, aren't offered |
-| 2 Enable CDC | Primary, user database, `sysadmin` | Mirroring fails at start with error 22902; on the secondary CDC can't be enabled (error 22832 / 3906) |
-| 3 CDC jobs | `msdb` of every replica | No capture after a failover; with both jobs active, capture runs only where the database is writable |
-| 4 Readable secondary | AG replica option | With `READ_ONLY`, the gateway gets error 978 and the mirror stalls silently |
-| 5 Login | Both instances, same SID | The database user is orphaned on the secondary; the login can't open the database |
-| 6 Network | Gateway members to the secondary | Connection creation fails (name resolution, port, firewall) |
-| 7 TLS | Secondary instance certificate | The mirror is created, then replicates nothing; table status `HybridDeliveryException` |
-| 8 Connection and mirror | Fabric portal | – |
-| 9 Freshness monitoring | Fabric and source | A stalled mirror keeps status `Running` and tables `Replicating` |
+| Step | Where | Obstacle when it is missing | Solution |
+|---|---|---|---|
+| 1 Check the scope | Source instance and tables | Tables without a primary key, or with unsupported key types, aren't offered | Add a primary key or a unique index; leave out tables with unsupported types |
+| 2 Enable CDC | Primary, user database, `sysadmin` | Mirroring fails at start with error 22902; on the secondary CDC can't be enabled (error 22832 / 3906) | A `sysadmin` enables CDC on every table on the primary before the mirror is created |
+| 3 CDC jobs | `msdb` of every replica | No capture after a failover; with both jobs active, capture runs only where the database is writable | Create the capture and cleanup jobs on every replica, with a primary-replica check in the job step |
+| 4 Readable secondary | AG replica option | With `READ_ONLY`, the gateway gets error 978 and the mirror stalls silently | Set `SECONDARY_ROLE (ALLOW_CONNECTIONS = ALL)` |
+| 5 Login | Both instances, same SID | The database user is orphaned on the secondary; the login can't open the database | Create the login on the secondary with the SID of the primary login |
+| 6 Network | Gateway members to the secondary | Connection creation fails (name resolution, port, firewall) | Every gateway member resolves the secondary network name and reaches its fixed port |
+| 7 TLS | Secondary instance certificate | The mirror is created, then replicates nothing; table status `HybridDeliveryException` | Install a certificate for the secondary network name, issued by a root the gateway members trust |
+| 8 Connection and mirror | Fabric portal | – | Server = secondary network name and port |
+| 9 Freshness monitoring | Fabric and source | A stalled mirror keeps status `Running` and tables `Replicating` | Alert on the age of `lastSyncDateTime` or of a heartbeat row |
 
 ![Setup map: the numbered squares show where each step applies, on the primary, on the readable secondary, on the gateway and in Fabric](ag-secondary-0-setup.svg)
 

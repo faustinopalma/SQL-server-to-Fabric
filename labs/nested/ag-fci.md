@@ -10,7 +10,7 @@ Three paths ran side by side on the same database:
 
 ![AG22 with two FCI replicas on a four-node cluster, the AGL22 listener, the gateway cluster, the CDC publisher and three Fabric items](../../docs/ag-fci-nested.svg)
 
-The setup of path 2, its obstacles and the internal path of a change from the primary to Fabric, with the time of each hop, are in [native mirroring from an AG secondary](../../docs/native-mirroring-from-ag-secondary.md).
+The setup of path 2, its obstacles and solutions, and the internal path of a change from the primary to Fabric, with the time of each hop, are in [native mirroring from an AG secondary](../../docs/native-mirroring-from-ag-secondary.md).
 
 ## Topology
 
