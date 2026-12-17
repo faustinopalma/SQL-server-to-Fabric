@@ -98,7 +98,7 @@ Arc doesn't configure the managed identity on an FCI. The lab set it in the regi
 
 ![AG22 with two FCI replicas on a four-node cluster, the AGL22 listener, the gateway cluster, the CDC publisher and three Fabric items](docs/ag-fci-nested.svg)
 
-Two SQL Server 2022 FCIs on the same four-node cluster form one availability group. Native mirroring through the listener, native mirroring pointed at the readable secondary, and the CDC publisher with read-only routing all delivered every change with exact parity, including at 40 operations/s through an AG failover. When the synchronous secondary copy failed, CDC capture on the primary stopped and every path stopped with it, while the mirror pointed at the secondary kept the status `Running`. Details: [AG of two FCIs](labs/nested/ag-fci.md).
+Two SQL Server 2022 FCIs on the same four-node cluster form one availability group. Native mirroring through the listener, native mirroring pointed at the readable secondary, and the CDC publisher with read-only routing all delivered every change with exact parity, including at 40 operations/s through an AG failover and through a failback followed by a move of the secondary FCI. When the synchronous secondary copy failed, CDC capture on the primary stopped and every path stopped with it, while the mirror pointed at the secondary kept the status `Running`. Details: [AG of two FCIs](labs/nested/ag-fci.md).
 
 ## Standalone lab
 

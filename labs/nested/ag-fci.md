@@ -120,14 +120,46 @@ The workload completed 48,004 operations with 3 retries and a longest client out
 
 Mirror 2 delivered nothing between the reseed and 23:21:48, five minutes after `SQL22B` became primary; then it replayed the whole backlog and ended with exact parity on `Orders` (19,504 rows) and `LoadEvents` (78,012 rows). Its status never left `Running`.
 
+### Failback and a second secondary FCI move, 10 operations/s for 20 minutes
+
+Before this run the host had been deallocated and started again, which brought `INST22B` online on SQLN3. The secondary copy came back `SYNCHRONIZED` without errors. The two native mirrors were `Paused` after the capacity pause and were resumed with `startMirroring`.
+
+| Time (UTC) | Event |
+|---|---|
+| 00:21:08 | `failover:22`: `SQL22` primary on SQLN2, `SQL22B` secondary on SQLN3; both copies `SYNCHRONIZED` at 00:21:18 |
+| 00:22:58 | Publisher restart: read-only routing sent it to SQLN3, the secondary |
+| 00:27:09 | Workload starts |
+| 00:27:41 | One transient connection error on the publisher; it reconnected to SQLN3 |
+| 00:33:43 | **D** Planned move of `INST22B` from SQLN3 to SQLN4; online on SQLN4 at 00:34:40 |
+| 00:34:41 | The publisher lost its session and read-only routing sent it to the primary, SQLN2 |
+| 00:36:57 | Secondary copy `SYNCHRONIZED`, redo queue 20 KB, CDC scan age 1 s |
+
+| Path | Events | Latency p50 / p95 / max | Parity |
+|---|---|---|---|
+| 1 Native, listener | 12,004 of 12,004 | 52 s / 72 s / 85 s | Exact |
+| 2 Native, `SQL22B` direct | 12,004 of 12,004 | 48 s / 83 s / 143 s | Exact |
+| 3 Publisher | 12,004 of 12,004 | 32 s / 54 s / 86 s | Exact |
+
+The workload completed 12,004 operations with no retries and no client outage: the move of the secondary FCI does not affect commits on the primary. Error 9004 did not reproduce, either after the move or after the host restart.
+
+Latency p50 by window (before the move, the 3 minutes from the move, after):
+
+| Path | Before | Move | After |
+|---|---|---|---|
+| 1 Native, listener | 47 s | 50 s | 55 s |
+| 2 Native, `SQL22B` direct | 39 s | 61 s | 50 s |
+| 3 Publisher | 34 s | 33 s | 30 s |
+
+Mirror 2 replicated from `SQL22B` as a secondary for the whole run; during the move its maximum latency rose to 143 s and it caught up without intervention.
+
 ## Findings
 
 - **CDC from a secondary FCI works with both native mirroring and the publisher.** The change tables on the secondary are a replica of those on the primary, so the source of the changes is still the capture job on the primary; reading on the secondary moves only the read load.
-- **Monitor freshness, not status.** A mirror pointed at a secondary whose database fails keeps the status `Running` and `Replicating` and delivers nothing. Compare the latest change visible in Fabric with the source, for example a heartbeat row.
-- **A failed synchronous secondary stops CDC on the primary.** With the secondary copy `NOT SYNCHRONIZING`, capture on the primary stopped for about 10 minutes, and every path stopped with it. Remove a failed synchronous replica from the AG, or switch it to asynchronous commit, until it is reseeded.
-- **Read-only routing falls back to the primary.** While the secondary database was unusable, the publisher's read-only session landed on the primary and kept publishing. After an AG failover a session that survives the role change stays on the new primary. In both cases the publisher returns to a secondary only when it reconnects.
+- **Monitor freshness, not status.** A mirror pointed at a secondary whose database fails keeps the status `Running` and `Replicating` and delivers nothing. After the reseed, mirror 2 stayed silent until the next AG failover; in the failback run it followed the secondary normally, including through a move of the secondary FCI. Compare the latest change visible in Fabric with the source, for example a heartbeat row.
+- **A failed synchronous secondary stops CDC on the primary.** With the secondary copy `NOT SYNCHRONIZING`, capture on the primary stopped for about 10 minutes, and every path stopped with it. Remove a failed synchronous replica from the AG, or switch it to asynchronous commit, until it is reseeded. A secondary that comes back within a minute, as in move D, causes no measurable delay.
+- **Read-only routing falls back to the primary.** While the secondary database was unusable, and during move D, the publisher's read-only session landed on the primary and kept publishing. After an AG failover a session that survives the role change stays on the new primary. In both cases the publisher returns to a secondary only when it reconnects.
 - **The publisher's single-writer lock works on a secondary.** `sp_getapplock` with a session owner is allowed on a readable secondary, and the lock moved with the session on every reconnect.
-- **The secondary FCI move corrupted the secondary copy.** Error 9004 appeared after the planned move of `INST22B` and again when the primary failed over. The cluster disks had the expected owners, so the cause is probably the nested storage path (iSCSI target on a Hyper-V guest, write caching) rather than SQL Server; it was not reproduced on physical storage.
+- **The secondary FCI move corrupted the secondary copy once.** Error 9004 appeared after the first planned move of `INST22B` and again when the primary failed over. It did not reproduce on the second move (D) or after a host restart that moved `INST22B` between nodes. The cluster disks had the expected owners, so the cause is probably the nested storage path (iSCSI target on a Hyper-V guest, write caching) rather than SQL Server; it was not tested on physical storage.
 
 ## Reseed the secondary copy
 
